@@ -18,6 +18,8 @@ from nexrag.exceptions import NexRAGError
 
 from ._catalog import Catalog
 from ._local import _MAX_DOCUMENT_CHARS, LocalEngine, _require_text
+from ._protection import Binding
+from .access import Action, Policy, Scope
 from .contracts import (
     CapabilityError,
     CapacityError,
@@ -27,6 +29,7 @@ from .contracts import (
     WriteReceipt,
 )
 from .sources import FileSource, ParseLimits, Parser, TextSource, _prepare_source
+from .state import EvidenceCache, Session, SessionStore, Turn
 
 _DEFAULT_LIMITS = ParseLimits()
 _CLOSED = "This engine has been closed. Create a new client."
@@ -72,11 +75,30 @@ class AsyncNexRAG:
     """
 
     def __init__(
-        self, *, database: str | Path | None = None, limits: ParseLimits = _DEFAULT_LIMITS
+        self,
+        *,
+        database: str | Path | None = None,
+        limits: ParseLimits = _DEFAULT_LIMITS,
+        scope: Scope | None = None,
+        policy: Policy | None = None,
+        dedicated: bool = False,
+        cache: EvidenceCache | None = None,
+        sessions: SessionStore | None = None,
     ) -> None:
         self._pid = os.getpid()
         if database is not None and str(database) in ("", ":memory:"):
             raise ValueError("database must be a local filename.")
+        self._protection: Binding | None = None
+        if (
+            scope is not None
+            or policy is not None
+            or dedicated
+            or cache is not None
+            or sessions is not None
+        ):
+            if database is None or type(scope) is not Scope or policy is None:
+                raise CapabilityError("Protected use requires a database, scope and policy.")
+            self._protection = Binding(scope, policy, dedicated, cache, sessions)
         self._limits = limits
         self._database = None if database is None else Path(database).absolute()
         self._binding = threading.Lock()
@@ -104,18 +126,25 @@ class AsyncNexRAG:
             raise EngineClosedError(_CLOSED)
 
     @asynccontextmanager
-    async def _use(self, *, create: bool = False) -> AsyncIterator[LocalEngine | Catalog]:
+    async def _use(
+        self, action: Action, doc: str | None = None
+    ) -> AsyncIterator[LocalEngine | Catalog]:
         # Yield between requests even when using the in-memory engine.
         await asyncio.sleep(0)
         self._check_open()
         # One admitted operation at a time for this single local index. Close
         # joins the same FIFO after admitted calls, rejecting new arrivals.
         async with self._serial:
+            create = action == "ingest"
+            if self._protection is not None:
+                await _worker(self._protection.authorize, action, doc)
             if self._engine is None:
                 self._engine = (
                     LocalEngine()
                     if self._database is None
-                    else await _worker(Catalog, self._database, create=create)
+                    else await _worker(
+                        Catalog, self._database, create=create, binding=self._protection
+                    )
                 )
             yield self._engine
 
@@ -150,7 +179,7 @@ class AsyncNexRAG:
         """Index text as a new document. The source is a display label."""
         if self._database is not None:
             _key(operation_key)
-        async with self._use(create=True) as engine:
+        async with self._use("ingest") as engine:
             if isinstance(engine, Catalog):
                 return await _worker(
                     engine.ingest, text, source=source, operation_key=_key(operation_key)
@@ -182,7 +211,7 @@ class AsyncNexRAG:
                 for f in fields(ParseLimits)
             }
         )
-        async with self._use(create=True) as engine:
+        async with self._use("ingest") as engine:
             assert isinstance(engine, Catalog)
             chunks, digest = await _worker(_prepare_source, source, parser=parser, limits=effective)
             return await _worker(
@@ -222,7 +251,7 @@ class AsyncNexRAG:
         operation_key: str | None = None,
     ) -> WriteReceipt:
         """Replace a document only if the expected revision is current."""
-        async with self._use() as engine:
+        async with self._use("update", document_id) as engine:
             if isinstance(engine, Catalog):
                 return await _worker(
                     engine.update,
@@ -243,7 +272,7 @@ class AsyncNexRAG:
         self, document_id: str, *, expected_revision: str, operation_key: str | None = None
     ) -> WriteReceipt:
         """Delete a document only if the expected revision is current."""
-        async with self._use() as engine:
+        async with self._use("delete", document_id) as engine:
             if isinstance(engine, Catalog):
                 return await _worker(
                     engine.delete,
@@ -257,17 +286,50 @@ class AsyncNexRAG:
     async def receipt(self, operation_key: str) -> WriteReceipt | None:
         """Look up the original commit, even if the document changed since."""
         key = _key(operation_key)
-        async with self._use() as engine:
+        async with self._use("receipt") as engine:
             if isinstance(engine, Catalog):
                 return await _worker(engine.receipt, key)
             raise CapabilityError("Receipts require a file-backed database.")
 
     async def retrieve(self, query: str, *, top_k: int = 5) -> RetrievalResult:
         """Return lexical evidence without calling a model."""
-        async with self._use() as engine:
+        async with self._use("retrieve") as engine:
             if isinstance(engine, Catalog):
                 return await _worker(engine.retrieve, query, top_k=top_k)
             return await engine.retrieve(query, top_k=top_k)
+
+    async def _history(
+        self,
+        session_id: str,
+        *,
+        turn: Turn | None = None,
+        expected_version: int = 0,
+        clear: bool = False,
+    ) -> Session:
+        async with self._use("clear" if clear else "session") as engine:
+            if not isinstance(engine, Catalog) or engine.binding is None:
+                raise CapabilityError("Sessions require protected storage.")
+            return await _worker(
+                engine.binding.history,
+                engine,
+                session_id,
+                turn=turn,
+                expected_version=expected_version,
+                clear=clear,
+            )
+
+    async def history(self, session_id: str) -> Session:
+        return await self._history(session_id)
+
+    async def remember(
+        self, session_id: str, question: str, result: RetrievalResult, *, expected_version: int
+    ) -> Session:
+        return await self._history(
+            session_id, turn=Turn(question, result.evidence), expected_version=expected_version
+        )
+
+    async def clear_history(self, session_id: str, *, expected_version: int) -> Session:
+        return await self._history(session_id, clear=True, expected_version=expected_version)
 
     async def query(self, question: str) -> Never:
         """Generation is unavailable in this profile."""
@@ -296,12 +358,28 @@ class NexRAG:
     """
 
     def __init__(
-        self, *, database: str | Path | None = None, limits: ParseLimits = _DEFAULT_LIMITS
+        self,
+        *,
+        database: str | Path | None = None,
+        limits: ParseLimits = _DEFAULT_LIMITS,
+        scope: Scope | None = None,
+        policy: Policy | None = None,
+        dedicated: bool = False,
+        cache: EvidenceCache | None = None,
+        sessions: SessionStore | None = None,
     ) -> None:
         self._pid = os.getpid()
         self._serial = threading.Lock()
         self._closing = threading.Event()
-        self._client = AsyncNexRAG(database=database, limits=limits)
+        self._client = AsyncNexRAG(
+            database=database,
+            limits=limits,
+            scope=scope,
+            policy=policy,
+            dedicated=dedicated,
+            cache=cache,
+            sessions=sessions,
+        )
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
@@ -433,6 +511,23 @@ class NexRAG:
     def retrieve(self, query: str, *, top_k: int = 5) -> RetrievalResult:
         """Return lexical evidence without calling a model."""
         return self._call(lambda: self._client.retrieve(query, top_k=top_k))
+
+    def history(self, session_id: str) -> Session:
+        return self._call(lambda: self._client.history(session_id))
+
+    def remember(
+        self, session_id: str, question: str, result: RetrievalResult, *, expected_version: int
+    ) -> Session:
+        return self._call(
+            lambda: self._client.remember(
+                session_id, question, result, expected_version=expected_version
+            )
+        )
+
+    def clear_history(self, session_id: str, *, expected_version: int) -> Session:
+        return self._call(
+            lambda: self._client.clear_history(session_id, expected_version=expected_version)
+        )
 
     def query(self, question: str) -> Never:
         """Generation is unavailable in this profile."""
