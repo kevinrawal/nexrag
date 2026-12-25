@@ -30,9 +30,10 @@ from .contracts import (
     RevisionConflictError,
     WriteReceipt,
 )
+from .sources import Chunk
 
 _APP_ID = 0x4E585247  # NXRG
-_VERSION = 1
+_VERSION = 2
 _BLANK_LINES = re.compile(r"\r?\n(?:[ \t]*\r?\n)+")
 _SCHEMA = (
     "CREATE TABLE meta (incarnation TEXT PRIMARY KEY, epoch INTEGER NOT NULL)",
@@ -43,6 +44,7 @@ _SCHEMA = (
     """CREATE TABLE passages (
            id INTEGER PRIMARY KEY, content_id TEXT NOT NULL,
            position INTEGER NOT NULL, body TEXT NOT NULL,
+           page INTEGER, start_offset INTEGER, end_offset INTEGER,
            UNIQUE (content_id, position)
        )""",
     "CREATE VIRTUAL TABLE search USING fts5(body)",
@@ -106,6 +108,15 @@ def _initialize(path: Path, *, create: bool) -> str:
                     db.execute("INSERT INTO meta VALUES (?, 0)", (uuid4().hex,))
                     db.execute(f"PRAGMA application_id = {_APP_ID}")
                     db.execute(f"PRAGMA user_version = {_VERSION}")
+        if _identity(db) == (_APP_ID, 1):
+            # Serialize the upgrade with writes. An old open client checks the
+            # version inside every transaction, so cannot publish after cutover.
+            with db:
+                db.execute("BEGIN IMMEDIATE")
+                if _identity(db) == (_APP_ID, 1):
+                    for column in ("page", "start_offset", "end_offset"):
+                        db.execute(f"ALTER TABLE passages ADD COLUMN {column} INTEGER")
+                    db.execute(f"PRAGMA user_version = {_VERSION}")
         incarnation = _verify(db)
         db.execute("SELECT rowid FROM search LIMIT 0")
         if db.execute("PRAGMA journal_mode = WAL").fetchone()[0] != "wal":
@@ -134,15 +145,26 @@ def _index_terms(text: str) -> str:
 
 
 def _replace_passages(
-    db: sqlite3.Connection, previous: str | None, content_id: str | None, body: str | None
+    db: sqlite3.Connection,
+    previous: str | None,
+    content_id: str | None,
+    body: str | None,
+    chunks: tuple[Chunk, ...] | None,
 ) -> None:
     """Stage immutable positions separately. Only published content contributes to BM25."""
     if body is not None:
-        parts = (part for part in _BLANK_LINES.split(body) if part.strip())
-        db.executemany(
-            "INSERT INTO passages (content_id, position, body) VALUES (?, ?, ?)",
-            ((content_id, i, part) for i, part in enumerate(parts)),
-        )
+        if chunks is None:
+            parts = (part for part in _BLANK_LINES.split(body) if part.strip())
+            db.executemany(
+                "INSERT INTO passages (content_id, position, body) VALUES (?, ?, ?)",
+                ((content_id, i, part) for i, part in enumerate(parts)),
+            )
+        else:
+            db.executemany(
+                "INSERT INTO passages (content_id, position, body, page, start_offset, end_offset) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                ((content_id, i, c.text, c.page, c.start, c.end) for i, c in enumerate(chunks)),
+            )
     _checkpoint("staged")
     if previous is not None:
         db.execute(
@@ -166,6 +188,7 @@ def _publish(
     text: str | None,
     source: str | None,
     deleting: bool,
+    chunks: tuple[Chunk, ...] | None,
 ) -> WriteReceipt:
     """Publish under BEGIN IMMEDIATE, retaining a head generation after deletion."""
     previous = None
@@ -191,7 +214,7 @@ def _publish(
         _checkpoint("staged")
     else:
         content_id = revision
-        _replace_passages(db, previous, content_id, text)
+        _replace_passages(db, previous, content_id, text, chunks)
 
     if expected_revision is None:
         db.execute(
@@ -241,6 +264,20 @@ class Catalog:
         _require_text(text, "text", _MAX_DOCUMENT_CHARS)
         return self._write("ingest", operation_key, None, None, text, source)
 
+    def ingest_chunks(
+        self, chunks: tuple[Chunk, ...], digest: str, *, source: str, operation_key: str
+    ) -> WriteReceipt:
+        return self._write(
+            "ingest",
+            operation_key,
+            None,
+            None,
+            "".join(c.text for c in chunks),
+            source,
+            chunks,
+            digest,
+        )
+
     def update(
         self,
         document_id: str,
@@ -269,6 +306,8 @@ class Catalog:
         expected_revision: str | None,
         text: str | None,
         source: str | None,
+        chunks: tuple[Chunk, ...] | None = None,
+        digest: str | None = None,
     ) -> WriteReceipt:
         if action != "ingest":
             if document_id is None or expected_revision is None:
@@ -277,9 +316,11 @@ class Catalog:
             _require_text(expected_revision, "expected_revision", 128)
         if source is not None:
             _require_text(source, "source", _MAX_SOURCE_CHARS)
-        request = json.dumps(
-            [action, document_id, expected_revision, text, source], ensure_ascii=False
-        )
+        fields: list[object] = [action, document_id, expected_revision, text, source]
+        if chunks is not None:
+            fields.append(digest)
+            fields.append([(c.page, c.start, c.end) for c in chunks])
+        request = json.dumps(fields, ensure_ascii=False)
         try:
             fingerprint = hashlib.sha256(request.encode()).digest()
         except UnicodeEncodeError:
@@ -289,7 +330,13 @@ class Catalog:
             if saved is not None:
                 return saved
             result = _publish(
-                db, document_id or uuid4().hex, expected_revision, text, source, action == "delete"
+                db,
+                document_id or uuid4().hex,
+                expected_revision,
+                text,
+                source,
+                action == "delete",
+                chunks,
             )
             db.execute(
                 "INSERT INTO operations VALUES (?, ?, ?, ?, ?)",
@@ -309,7 +356,7 @@ class Catalog:
         with self._transaction() as db:
             rows = (
                 db.execute(
-                    """SELECT h.document_id, h.revision, h.source, p.body, p.position, -search.rank
+                    """SELECT h.document_id, h.revision, h.source, p.body, p.position, -search.rank, p.page, p.start_offset, p.end_offset
                    FROM search
                    JOIN passages p ON p.id = search.rowid
                    JOIN heads h ON h.content_id = p.content_id
@@ -328,7 +375,10 @@ class Catalog:
                     text=body,
                     position=position,
                     score=score,
+                    page=page,
+                    start=start,
+                    end=end,
                 )
-                for doc, rev, label, body, position, score in rows
+                for doc, rev, label, body, position, score, page, start, end in rows
             )
         return RetrievalResult(evidence=evidence, trace_id=uuid4().hex)

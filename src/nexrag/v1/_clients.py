@@ -5,18 +5,30 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
-from collections.abc import AsyncIterator, Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
 from concurrent.futures import Future
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from dataclasses import fields
 from pathlib import Path
 from types import TracebackType
 from typing import Any, Never, Self
 
-from ._catalog import Catalog
-from ._local import LocalEngine, _require_text
-from .contracts import CapabilityError, EngineClosedError, RetrievalResult, WriteReceipt
+from nexrag.exceptions import NexRAGError
 
+from ._catalog import Catalog
+from ._local import _MAX_DOCUMENT_CHARS, LocalEngine, _require_text
+from .contracts import (
+    CapabilityError,
+    CapacityError,
+    EngineClosedError,
+    RetrievalResult,
+    SourceOutcome,
+    WriteReceipt,
+)
+from .sources import FileSource, ParseLimits, Parser, TextSource, _prepare_source
+
+_DEFAULT_LIMITS = ParseLimits()
 _CLOSED = "This engine has been closed. Create a new client."
 _NO_GENERATION = "Generation is unavailable in the local profile. Use retrieve() for evidence."
 _IN_SYNC_CALL: ContextVar[bool] = ContextVar("nexrag_in_sync_call", default=False)
@@ -59,10 +71,13 @@ class AsyncNexRAG:
     Reuse the client for related operations. Pass database to persist public text in a local SQLite file.
     """
 
-    def __init__(self, *, database: str | Path | None = None) -> None:
+    def __init__(
+        self, *, database: str | Path | None = None, limits: ParseLimits = _DEFAULT_LIMITS
+    ) -> None:
         self._pid = os.getpid()
         if database is not None and str(database) in ("", ":memory:"):
             raise ValueError("database must be a local filename.")
+        self._limits = limits
         self._database = None if database is None else Path(database).absolute()
         self._binding = threading.Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -142,6 +157,60 @@ class AsyncNexRAG:
                 )
             _ephemeral(operation_key)
             return await engine.ingest(text, source=source)
+
+    async def ingest_source(
+        self,
+        source: FileSource | TextSource,
+        *,
+        operation_key: str,
+        parser: Parser | None = None,
+        limits: ParseLimits | None = None,
+    ) -> WriteReceipt:
+        """Parse an explicit input off-loop before publishing all chunks together."""
+        self._check_open()
+        if self._database is None:
+            raise CapabilityError("Structured sources require a file-backed database.")
+        key = _key(operation_key)
+        requested = self._limits if limits is None else limits
+        effective = ParseLimits(
+            **{
+                f.name: min(
+                    getattr(requested, f.name),
+                    getattr(self._limits, f.name),
+                    _MAX_DOCUMENT_CHARS if f.name == "max_chars" else 2**31 - 1,
+                )
+                for f in fields(ParseLimits)
+            }
+        )
+        async with self._use(create=True) as engine:
+            assert isinstance(engine, Catalog)
+            chunks, digest = await _worker(_prepare_source, source, parser=parser, limits=effective)
+            return await _worker(
+                engine.ingest_chunks, chunks, digest, source=source.source, operation_key=key
+            )
+
+    async def ingest_batch(
+        self, items: Sequence[tuple[str, FileSource | TextSource]], *, parser: Parser | None = None
+    ) -> tuple[SourceOutcome, ...]:
+        """Ingest up to 32 independent inputs serially, preserving request order."""
+        self._check_open()
+        if len(items) > 32:
+            raise CapacityError("A batch accepts at most 32 sources.")
+        batch = tuple(items)
+        keys = [_key(key) for key, _ in batch]
+        if len(keys) != len(set(keys)):
+            raise ValueError("Each batch item requires a distinct operation key.")
+        outcomes = []
+        for key, source in batch:
+            try:
+                receipt = await self.ingest_source(source, operation_key=key, parser=parser)
+            except EngineClosedError:
+                raise
+            except (NexRAGError, OSError, ValueError) as exc:
+                outcomes.append(SourceOutcome(key, None, type(exc).__name__))
+            else:
+                outcomes.append(SourceOutcome(key, receipt, None))
+        return tuple(outcomes)
 
     async def update(
         self,
@@ -226,11 +295,13 @@ class NexRAG:
     owner loop. For applications running an event loop, use AsyncNexRAG.
     """
 
-    def __init__(self, *, database: str | Path | None = None) -> None:
+    def __init__(
+        self, *, database: str | Path | None = None, limits: ParseLimits = _DEFAULT_LIMITS
+    ) -> None:
         self._pid = os.getpid()
         self._serial = threading.Lock()
         self._closing = threading.Event()
-        self._client = AsyncNexRAG(database=database)
+        self._client = AsyncNexRAG(database=database, limits=limits)
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
@@ -303,6 +374,27 @@ class NexRAG:
         return self._call(
             lambda: self._client.ingest(text, source=source, operation_key=operation_key)
         )
+
+    def ingest_source(
+        self,
+        source: FileSource | TextSource,
+        *,
+        operation_key: str,
+        parser: Parser | None = None,
+        limits: ParseLimits | None = None,
+    ) -> WriteReceipt:
+        """Parse an explicit input and publish a single durable document."""
+        return self._call(
+            lambda: self._client.ingest_source(
+                source, operation_key=operation_key, parser=parser, limits=limits
+            )
+        )
+
+    def ingest_batch(
+        self, items: Sequence[tuple[str, FileSource | TextSource]], *, parser: Parser | None = None
+    ) -> tuple[SourceOutcome, ...]:
+        """Return a separate outcome for each source in a bounded batch."""
+        return self._call(lambda: self._client.ingest_batch(items, parser=parser))
 
     def update(
         self,
