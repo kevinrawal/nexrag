@@ -22,13 +22,21 @@ class RevisionConflictError(NexRAGError):
     """The document has changed since the caller last read it."""
 
 
+class CatalogError(NexRAGError):
+    """The local catalog could not complete or acknowledge an operation."""
+
+
+class OperationConflictError(NexRAGError):
+    """An operation key was already used for another request."""
+
+
 class CapacityError(NexRAGError):
     """The operation would exceed the local engine's limits."""
 
 
 @dataclass(frozen=True, slots=True)
 class WriteReceipt:
-    """A successful in-memory write. Deletion leaves no active revision."""
+    """A successful write. Deletion leaves no active revision."""
 
     document_id: str
     active_revision: str | None

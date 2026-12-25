@@ -1,6 +1,6 @@
 # NexRAG product direction and engineering handover
 
-**Current checkpoint** — [PR #63](https://github.com/kevinrawal/nexrag/pull/63) established the [baseline](audits/0.5.0/README.md). The maintainer approved the [architecture](architecture/README.md) in [PR #65](https://github.com/kevinrawal/nexrag/pull/65). Follow the [roadmap](../ROADMAP.md) and [Sprint 1 ticket](https://github.com/kevinrawal/nexrag/issues/66) for the offline preview, its PR and latest checks. The implementation branch is `feature/offline-retrieval`, based on `6beffbf`. Review the demo before starting S02.
+**Current checkpoint** — The [architecture](architecture/README.md), [roadmap](../ROADMAP.md) and [offline SDK](../examples/offline_retrieval.md) were approved and merged through 57a614b. Follow [S02](https://github.com/kevinrawal/nexrag/issues/67) and the [durability demo](../examples/durable_retrieval.md) for the file-backed profile. See open roadmap tickets and linked pull requests for the latest checks.
 
 ## Product promise
 
@@ -34,7 +34,7 @@ A team can embed a RAG engine, supply its own data, models and infrastructure, a
 - Keep project knowledge in GitHub. Capture the approved architecture and rationale in decision records, then connect goals to tickets, pull requests, milestones and release notes. Keep confidential data and credentials out of public artifacts.
 - Each ticket should state the problem, expected outcome, dependencies, acceptance tests and limitations. Label priorities by consequence. Use topic branches and descriptive conventional commits. Preserve the original code history.
 - Separate implementation, verification and independent technical review. Resolve findings and satisfy repository checks. A second technical review does not confer GitHub approval rights.
-- End each sprint with a working demo, code and design walkthrough, test and benchmark evidence, resolved review findings and known limitations. Keep changes reviewable through pull requests. Wait for maintainer acceptance before progressing. Publishing requires explicit maintainer authorization.
+- End each sprint with a working demo, code and design walkthrough, test and benchmark evidence, resolved review findings and known limitations. Keep changes reviewable through pull requests. The maintainer delegated progress through v1 including production deployment. Keep demos and independent technical review in GitHub. Block publication on unresolved release gates.
 - At handover, record the active issue, branch, revision, completed checks, unresolved risks and next decision. A fresh IDE session can resume by opening this file, following the linked review ticket and checking the current branch and PR state.
 
 ## Pending decisions
