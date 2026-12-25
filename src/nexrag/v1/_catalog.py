@@ -1,4 +1,4 @@
-"""One public collection per SQLite file. Each call owns its connection and snapshot."""
+"""Managed public and protected SQLite profiles. Each call owns its connection and snapshot."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ import time
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
+from typing import Literal
 from uuid import uuid4
 
 from ._local import (
@@ -20,6 +21,8 @@ from ._local import (
     _require_text,
     _terms,
 )
+from ._protection import Binding
+from .access import AccessDeniedError, Grant
 from .contracts import (
     CapabilityError,
     CatalogError,
@@ -66,22 +69,24 @@ def _identity(db: sqlite3.Connection) -> tuple[int, int]:
     )
 
 
-def _verify(db: sqlite3.Connection) -> str:
-    if _identity(db) != (_APP_ID, _VERSION):
+def _verify(db: sqlite3.Connection, binding: Binding | None = None) -> str:
+    if _identity(db) != (_APP_ID if binding is None else _APP_ID + 1, _VERSION):
         raise CapabilityError("Expected a compatible NexRAG catalog. Check the file and version.")
+    if binding is not None:
+        binding.verify(db)
     row = db.execute("SELECT incarnation FROM meta").fetchone()
     if row is None:
         raise CapabilityError("Missing catalog identity.")
     return str(row[0])
 
 
-def _open(path: Path, *, create: bool) -> str:
+def _open(path: Path, *, create: bool, binding: Binding | None = None) -> str:
     # The initial WAL switch can return SQLITE_BUSY without honoring busy_timeout.
     deadline = time.monotonic() + 5
     delay = 0.005
     while True:
         try:
-            return _initialize(path, create=create)
+            return _initialize(path, create=create, binding=binding)
         except sqlite3.DatabaseError as exc:
             if getattr(exc, "sqlite_errorcode", None) != sqlite3.SQLITE_BUSY:
                 raise CapabilityError(
@@ -93,7 +98,7 @@ def _open(path: Path, *, create: bool) -> str:
             delay = min(0.1, delay * 2)
 
 
-def _initialize(path: Path, *, create: bool) -> str:
+def _initialize(path: Path, *, create: bool, binding: Binding | None = None) -> str:
     """Initialize only empty files. Recheck the header after acquiring the writer lock."""
     uri = path.as_uri() + ("?mode=rwc" if create else "?mode=rw")
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
@@ -106,18 +111,22 @@ def _initialize(path: Path, *, create: bool) -> str:
                     for sql in _SCHEMA:
                         db.execute(sql)
                     db.execute("INSERT INTO meta VALUES (?, 0)", (uuid4().hex,))
-                    db.execute(f"PRAGMA application_id = {_APP_ID}")
+                    if binding is not None:
+                        binding.initialize(db)
+                    db.execute(
+                        f"PRAGMA application_id = {_APP_ID if binding is None else _APP_ID + 1}"
+                    )
                     db.execute(f"PRAGMA user_version = {_VERSION}")
-        if _identity(db) == (_APP_ID, 1):
+        if binding is None and _identity(db) == (_APP_ID, 1):
             # Serialize the upgrade with writes. An old open client checks the
             # version inside every transaction, so cannot publish after cutover.
             with db:
                 db.execute("BEGIN IMMEDIATE")
-                if _identity(db) == (_APP_ID, 1):
+                if binding is None and _identity(db) == (_APP_ID, 1):
                     for column in ("page", "start_offset", "end_offset"):
                         db.execute(f"ALTER TABLE passages ADD COLUMN {column} INTEGER")
                     db.execute(f"PRAGMA user_version = {_VERSION}")
-        incarnation = _verify(db)
+        incarnation = _verify(db, binding)
         db.execute("SELECT rowid FROM search LIMIT 0")
         if db.execute("PRAGMA journal_mode = WAL").fetchone()[0] != "wal":
             raise CapabilityError("The SQLite catalog requires WAL mode.")
@@ -236,10 +245,11 @@ def _publish(
 class Catalog:
     """Synchronous, single-host FTS5 catalog. Durable operation keys never expire."""
 
-    def __init__(self, path: Path, *, create: bool = False) -> None:
+    def __init__(self, path: Path, *, create: bool = False, binding: Binding | None = None) -> None:
         path = path.resolve()
         self._uri = path.as_uri() + "?mode=rw"
-        self._incarnation = _open(path, create=create)
+        self.binding = binding
+        self._incarnation = _open(path, create=create, binding=binding)
 
     @contextmanager
     def _transaction(self, *, write: bool = False) -> Iterator[sqlite3.Connection]:
@@ -248,7 +258,7 @@ class Catalog:
             with closing(sqlite3.connect(self._uri, uri=True, isolation_level=None)) as db, db:
                 db.execute("PRAGMA synchronous = FULL")
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-                if _verify(db) != self._incarnation:
+                if _verify(db, self.binding) != self._incarnation:
                     raise CapabilityError("The catalog was replaced. Reopen the client.")
                 yield db
         except sqlite3.DatabaseError as exc:
@@ -257,8 +267,19 @@ class Catalog:
             ) from exc
 
     def receipt(self, operation_key: str) -> WriteReceipt | None:
+        if self.binding:
+            self.binding.authorize("receipt")
+            operation_key = self.binding.operation(operation_key)
         with self._transaction() as db:
-            return _receipt(db, operation_key)
+            receipt = _receipt(db, operation_key)
+        if self.binding:
+            self.binding.authorize("receipt", receipt.document_id if receipt else None)
+        return receipt
+
+    def watermark(self, namespace: str) -> tuple[str, int]:
+        with self._transaction() as db:
+            row = db.execute("SELECT epoch FROM epochs WHERE namespace=?", (namespace,)).fetchone()
+            return self._incarnation, row[0] if row else 0
 
     def ingest(self, text: str, *, source: str | None = None, operation_key: str) -> WriteReceipt:
         _require_text(text, "text", _MAX_DOCUMENT_CHARS)
@@ -300,7 +321,7 @@ class Catalog:
 
     def _write(
         self,
-        action: str,
+        action: Literal["ingest", "update", "delete"],
         key: str,
         document_id: str | None,
         expected_revision: str | None,
@@ -325,9 +346,16 @@ class Catalog:
             fingerprint = hashlib.sha256(request.encode()).digest()
         except UnicodeEncodeError:
             raise ValueError("Document fields must be valid UTF-8.") from None
+        if self.binding:
+            decision = self.binding.authorize(action, document_id)
+            key = self.binding.operation(key)
         with self._transaction(write=True) as db:
+            if self.binding and document_id is not None:
+                self.binding.require_owner(db, document_id)
             saved = _receipt(db, key, fingerprint)
             if saved is not None:
+                if self.binding and self.binding.authorize(action, document_id) != decision:
+                    raise AccessDeniedError()
                 return saved
             result = _publish(
                 db,
@@ -342,8 +370,14 @@ class Catalog:
                 "INSERT INTO operations VALUES (?, ?, ?, ?, ?)",
                 (key, fingerprint, result.document_id, result.active_revision, result.trace_id),
             )
+            if self.binding:
+                self.binding.advance(db, result.document_id, action == "ingest")
             _checkpoint("before_commit")
+            if self.binding and self.binding.authorize(action, document_id) != decision:
+                raise AccessDeniedError()
         _checkpoint("after_commit")
+        if self.binding and self.binding.authorize(action, document_id) != decision:
+            raise AccessDeniedError()
         return result
 
     def retrieve(self, query: str, *, top_k: int = 5) -> RetrievalResult:
@@ -352,16 +386,38 @@ class Catalog:
         if isinstance(top_k, bool) or not isinstance(top_k, int) or not 1 <= top_k <= 100:
             raise ValueError("top_k must be an integer between 1 and 100.")
 
+        if self.binding:
+            return self.binding.retrieve(self, query, top_k)
+        return self.search(query, top_k, None)
+
+    def search(self, query: str, top_k: int, grant: Grant | None) -> RetrievalResult:
         expression = " OR ".join(f'"{word}"' for word in sorted(_terms(query)))
         with self._transaction() as db:
+            table = "search"
+            if self.binding:
+                if grant is None:
+                    raise AccessDeniedError()
+                # Recompute BM25 on exactly the permitted corpus. Excluded rows
+                # must affect neither scores nor the candidate budget.
+                table = "eligible"
+                allowed = grant.documents
+                db.execute("CREATE VIRTUAL TABLE temp.eligible USING fts5(body)")
+                db.create_function("permitted", 1, lambda doc: allowed is None or doc in allowed)
+                db.execute(
+                    """INSERT INTO eligible(rowid,body)
+                SELECT p.id,s.body FROM owners o JOIN heads h ON h.document_id=o.document_id
+                JOIN passages p ON p.content_id=h.content_id JOIN search s ON s.rowid=p.id
+                WHERE o.namespace=? AND permitted(o.document_id)""",
+                    (self.binding.namespace,),
+                )
             rows = (
                 db.execute(
-                    """SELECT h.document_id, h.revision, h.source, p.body, p.position, -search.rank, p.page, p.start_offset, p.end_offset
-                   FROM search
-                   JOIN passages p ON p.id = search.rowid
+                    f"""SELECT h.document_id, h.revision, h.source, p.body, p.position, -{table}.rank, p.page, p.start_offset, p.end_offset
+                   FROM {table}
+                   JOIN passages p ON p.id = {table}.rowid
                    JOIN heads h ON h.content_id = p.content_id
-                   WHERE search MATCH ?
-                   ORDER BY search.rank, h.rowid, p.position LIMIT ?""",
+                   WHERE {table} MATCH ?
+                   ORDER BY {table}.rank, h.rowid, p.position LIMIT ?""",
                     (expression, top_k),
                 )
                 if expression

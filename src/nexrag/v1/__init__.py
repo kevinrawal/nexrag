@@ -16,6 +16,7 @@ from nexrag.v1.contracts import (
     WriteReceipt,
 )
 
+from .access import AccessDeniedError, Action, Grant, Policy, Scope
 from .config import ManagedSecretRef, SecretBackend, SecretRef, Settings
 from .sources import (
     Chunk,
@@ -28,8 +29,19 @@ from .sources import (
     TextSource,
     parse_source,
 )
+from .state import EvidenceCache, ScopeChangedError, Session, SessionStore, Turn
 
 __all__ = [
+    "EvidenceCache",
+    "Session",
+    "SessionStore",
+    "Turn",
+    "ScopeChangedError",
+    "AccessDeniedError",
+    "Action",
+    "Grant",
+    "Policy",
+    "Scope",
     "FileSource",
     "TextSource",
     "Page",
