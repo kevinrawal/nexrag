@@ -1,6 +1,6 @@
 # NexRAG v1 target architecture
 
-**Proposed for [review #64](https://github.com/kevinrawal/nexrag/issues/64)** · [Accepted audit](../audits/0.5.0/README.md) · [Product decisions](../product-direction.md) · [Acceptance tests](verification.md)
+**Accepted in [PR #65](https://github.com/kevinrawal/nexrag/pull/65)** · [Accepted audit](../audits/0.5.0/README.md) · [Product decisions](../product-direction.md) · [Acceptance tests](verification.md)
 
 A developer can install one Python package and search a document without an account. A team can run ingestion and retrieval in separate processes, supply its own clients and keep control of its data. Both paths need the same answer to two questions. **Which revision is current? Who may use it for this operation?**
 
@@ -77,6 +77,6 @@ benchmarks/                    Licensed fixtures, workload definitions and repor
 
 ## What should prove the design first
 
-The proposed first vertical slice is a local lexical index with typed ingestion, retrieval and deletion. It must preserve duplicate passages, survive a failed replacement, honor revocation across two connections to a file-backed database, and install without network access at runtime. Run the same scenario with a simulated external index before accepting a remote provider. This is a proposed acceptance boundary for architecture review. Release numbers, effort and sprint order remain open.
+The proposed first vertical slice is a local lexical index with typed ingestion, retrieval and deletion. It must preserve duplicate passages, survive a failed replacement, honor revocation across two connections to a file-backed database, and install without network access at runtime. Run the same scenario with a simulated external index before accepting a remote provider. This is a proposed acceptance boundary for architecture review. See the [roadmap](../../ROADMAP.md) for release boundaries and sprint order.
 
-**Decision requested.** Accept the split between managed indexes and existing read-only retrieval systems, with a lightweight local default. Then use the six blocker tests to choose the initial provider matrix and plan feature-driven releases. Keep specialist retrieval strategies, managed hosting and a general-purpose HTTP server outside this initial design proof.
+**Accepted direction.** Keep the split between managed indexes and existing read-only retrieval systems, with a lightweight local default. Then use the six blocker tests to choose the initial provider matrix and plan feature-driven releases. Keep specialist retrieval strategies, managed hosting and a general-purpose HTTP server outside this initial design proof.

@@ -1,6 +1,6 @@
 # ADR 04 · Execution, failure handling and measurement
 
-**Proposed** · [Architecture](README.md) · [Operational evidence](../audits/0.5.0/operations.md)
+**Accepted design** · [Architecture](README.md) · [Operational evidence](../audits/0.5.0/operations.md)
 
 ## One implementation, two client lifetimes
 

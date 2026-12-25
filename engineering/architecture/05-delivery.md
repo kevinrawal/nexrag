@@ -1,6 +1,6 @@
 # ADR 05 · Provider qualification and product surfaces
 
-**Proposed** · [Architecture](README.md) · [Packaging and browser evidence](../audits/0.5.0/verification.md)
+**Accepted design** · [Architecture](README.md) · [Packaging and browser evidence](../audits/0.5.0/verification.md)
 
 ## Installation and support
 

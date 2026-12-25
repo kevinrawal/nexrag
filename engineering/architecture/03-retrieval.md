@@ -1,6 +1,6 @@
 # ADR 03 · Retrieval and disclosure policy
 
-**Proposed** · [Architecture](README.md) · [Retrieval audit](../audits/0.5.0/retrieval.md) · [SDK state audit](../audits/0.5.0/sdk.md)
+**Accepted design** · [Architecture](README.md) · [Retrieval audit](../audits/0.5.0/retrieval.md) · [SDK state audit](../audits/0.5.0/sdk.md)
 
 The host authenticates users and owns grants. NexRAG decides whether an operation may proceed using trusted host context and configured policies. Local public mode has no tenant guarantees. A protected profile requires a policy provider and an approved storage binding. Missing identity, an indeterminate policy result or an unsupported mandatory constraint stops the operation. A model, user prompt or search option cannot establish identity.
 

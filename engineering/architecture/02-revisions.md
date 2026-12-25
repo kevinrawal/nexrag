@@ -1,6 +1,6 @@
 # ADR 02 · Document revisions and index ownership
 
-**Proposed** · [Architecture](README.md) · [Ingestion audit](../audits/0.5.0/ingestion.md) · [Demonstration](verification.md#sqlite-experiment)
+**Accepted design** · [Architecture](README.md) · [Ingestion audit](../audits/0.5.0/ingestion.md) · [Demonstration](verification.md#sqlite-experiment)
 
 ## Two contracts for integration
 
