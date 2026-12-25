@@ -1,6 +1,6 @@
 # ADR 01 · One SDK with independent operations
 
-**Proposed** · [Architecture](README.md) · [Evidence from the current SDK](../audits/0.5.0/sdk.md)
+**Accepted design** · [Architecture](README.md) · [Evidence from the current SDK](../audits/0.5.0/sdk.md)
 
 The old factory requires a generation model even for indexing. A caller should be able to search locally, hand evidence to an agent, or ask for an answer using only the dependencies that operation requires.
 

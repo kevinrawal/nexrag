@@ -1,8 +1,6 @@
 # NexRAG product direction and engineering handover
 
-**Current checkpoint** — The maintainer approved the [0.5.0 audit](audits/0.5.0/README.md) in [PR #63](https://github.com/kevinrawal/nexrag/pull/63). Review the [proposed v1 architecture](architecture/README.md) under [issue #64](https://github.com/kevinrawal/nexrag/issues/64). The branch is `docs-64-v1-architecture`, based on `69779f0`. Use the linked PR for the current revision and CI results.
-
-The [experiments](architecture/verification.md) check SQLite behavior only. The v1 SDK, provider qualification and end-to-end release checks remain pending. Product decisions describe intended behavior. Use the pinned audit and executable code for the current implementation.
+**Current checkpoint** — [PR #63](https://github.com/kevinrawal/nexrag/pull/63) established the [baseline](audits/0.5.0/README.md). The maintainer approved the [architecture](architecture/README.md) in [PR #65](https://github.com/kevinrawal/nexrag/pull/65). Follow the [roadmap](../ROADMAP.md) and [Sprint 1 ticket](https://github.com/kevinrawal/nexrag/issues/66) for the offline preview, its PR and latest checks. The implementation branch is `feature/offline-retrieval`, based on `6beffbf`. Review the demo before starting S02.
 
 ## Product promise
 
@@ -41,4 +39,4 @@ A team can embed a RAG engine, supply its own data, models and infrastructure, a
 
 ## Pending decisions
 
-Review the proposed revision and policy contracts first. Once approved, agree on the first supported provider matrix, measurable quality and performance thresholds, and the smallest publishable alpha. Resolve open engineering questions through focused experiments. The example APIs and proposed release contents from discovery remain subject to that review.
+Qualify providers against real workloads and define production budgets before advertising support. API examples in design records describe intended behavior. Check the active implementation and sprint limitations before using them.
