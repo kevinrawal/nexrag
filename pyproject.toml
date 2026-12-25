@@ -39,7 +39,11 @@ classifiers = [
 dependencies = [
     "pydantic>=2.0",   # config schema validation
     "pyyaml>=6.0",     # YAML config loading
+    "regex>=2024.11.6",
 ]
+
+[project.scripts]
+nexrag-v1 = "nexrag.v1.cli:main"
 
 [project.optional-dependencies]
 
@@ -229,6 +233,7 @@ module = [
     "cohere",
     "sentence_transformers",
     "pypdf",
+    "regex",
     "pinecone",
     "tiktoken",
     "tree_sitter_language_pack",

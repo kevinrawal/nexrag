@@ -62,3 +62,4 @@ nexrag_store/
 # Docs build
 docs/_build/
 docs/site/
+nexrag.sqlite*

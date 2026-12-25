@@ -53,6 +53,9 @@ class Evidence:
     text: str = field(repr=False)
     position: int
     score: float
+    page: int | None = None
+    start: int | None = None
+    end: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,3 +68,12 @@ class RetrievalResult:
     @property
     def status(self) -> Literal["ok", "insufficient_evidence"]:
         return "ok" if self.evidence else "insufficient_evidence"
+
+
+@dataclass(frozen=True, slots=True)
+class SourceOutcome:
+    """One bounded batch result. Keep the same key when retrying this input."""
+
+    operation_key: str = field(repr=False)
+    receipt: WriteReceipt | None
+    error: str | None

@@ -12,10 +12,38 @@ from nexrag.v1.contracts import (
     OperationConflictError,
     RetrievalResult,
     RevisionConflictError,
+    SourceOutcome,
     WriteReceipt,
 )
 
+from .config import ManagedSecretRef, SecretBackend, SecretRef, Settings
+from .sources import (
+    Chunk,
+    DoclingParser,
+    FileSource,
+    Page,
+    ParseError,
+    ParseLimits,
+    Parser,
+    TextSource,
+    parse_source,
+)
+
 __all__ = [
+    "FileSource",
+    "TextSource",
+    "Page",
+    "Chunk",
+    "Parser",
+    "ParseLimits",
+    "ParseError",
+    "DoclingParser",
+    "parse_source",
+    "SourceOutcome",
+    "Settings",
+    "SecretRef",
+    "ManagedSecretRef",
+    "SecretBackend",
     "AsyncNexRAG",
     "CapabilityError",
     "CapacityError",
