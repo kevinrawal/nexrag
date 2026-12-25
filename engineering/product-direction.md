@@ -1,8 +1,8 @@
 # NexRAG product direction and engineering handover
 
-**Current checkpoint** — Review the [0.5.0 production audit](audits/0.5.0/README.md) against [issue 62](https://github.com/kevinrawal/nexrag/issues/62). The target architecture, final provider list, milestones and feature backlog remain open. Review the evidence with the maintainer before scheduling implementation. Product decisions below describe intended behavior. Use the pinned audit and executable code for the current implementation.
+**Current checkpoint** — The maintainer approved the [0.5.0 audit](audits/0.5.0/README.md) in [PR #63](https://github.com/kevinrawal/nexrag/pull/63). Review the [proposed v1 architecture](architecture/README.md) under [issue #64](https://github.com/kevinrawal/nexrag/issues/64). The branch is `docs-64-v1-architecture`, based on `69779f0`. Use the linked PR for the current revision and CI results.
 
-The audit branch is `docs-62-production-readiness-audit`. Its source baseline is `ace73e1` on `main`. Follow the linked issue for the current pull request and its checks.
+The [experiments](architecture/verification.md) check SQLite behavior only. The v1 SDK, provider qualification and end-to-end release checks remain pending. Product decisions describe intended behavior. Use the pinned audit and executable code for the current implementation.
 
 ## Product promise
 
@@ -41,4 +41,4 @@ A team can embed a RAG engine, supply its own data, models and infrastructure, a
 
 ## Pending decisions
 
-Agree on the audit findings first. Then define the revision and policy contracts, the first supported provider matrix, measurable quality and performance thresholds, and the smallest publishable alpha. Resolve open engineering questions through focused experiments. The example APIs and proposed release contents from discovery remain subject to that review.
+Review the proposed revision and policy contracts first. Once approved, agree on the first supported provider matrix, measurable quality and performance thresholds, and the smallest publishable alpha. Resolve open engineering questions through focused experiments. The example APIs and proposed release contents from discovery remain subject to that review.
