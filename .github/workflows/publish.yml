@@ -39,11 +39,12 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: uv sync --extra dev
+        run: uv sync --locked --extra dev
 
       - name: Verify version matches input
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          INPUT_VERSION="${{ github.event.inputs.version }}"
           PKG_VERSION=$(uv run python -c "import nexrag; print(nexrag.__version__)")
           echo "Input version:   $INPUT_VERSION"
           echo "Package version: $PKG_VERSION"
@@ -52,6 +53,14 @@ jobs:
             echo "Update __version__ in src/nexrag/__init__.py before publishing."
             exit 1
           fi
+
+      - name: Verify release source
+        if: ${{ !inputs.dry_run }}
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(uv run python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')" = "$INPUT_VERSION"
 
       - name: Run tests before publishing
         run: uv run pytest tests/unit/ -v
@@ -63,11 +72,13 @@ jobs:
         run: ls -lh dist/
 
       - name: Publish to PyPI
-        if: ${{ github.event.inputs.dry_run == 'false' }}
-        run: uv publish --token ${{ secrets.PYPI_API_TOKEN }}
+        if: ${{ !inputs.dry_run }}
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: uv publish
 
       - name: Dry run notice
-        if: ${{ github.event.inputs.dry_run == 'true' }}
+        if: ${{ inputs.dry_run }}
         run: |
           echo "Dry run complete — package was built but NOT published to PyPI."
           echo "To publish, re-run this workflow with 'Dry run' unchecked."
