@@ -9,10 +9,12 @@ from collections.abc import AsyncIterator, Callable, Coroutine
 from concurrent.futures import Future
 from contextlib import asynccontextmanager
 from contextvars import ContextVar
+from pathlib import Path
 from types import TracebackType
 from typing import Any, Never, Self
 
-from ._local import LocalEngine
+from ._catalog import Catalog
+from ._local import LocalEngine, _require_text
 from .contracts import CapabilityError, EngineClosedError, RetrievalResult, WriteReceipt
 
 _CLOSED = "This engine has been closed. Create a new client."
@@ -20,18 +22,52 @@ _NO_GENERATION = "Generation is unavailable in the local profile. Use retrieve()
 _IN_SYNC_CALL: ContextVar[bool] = ContextVar("nexrag_in_sync_call", default=False)
 
 
-class AsyncNexRAG:
-    """An in-memory lexical index bound to the caller's loop on first use.
+async def _worker[**P, T](fn: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+    """Drain the SQLite operation before releasing the lock, even on cancellation."""
+    task = asyncio.create_task(asyncio.to_thread(fn, *args, **kwargs))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not task.cancelled():
+            task.exception()
+        raise
 
-    Reuse the client for related operations. Closing it discards the index.
+
+def _key(value: str | None) -> str:
+    if value is None:
+        raise ValueError("Durable writes require an operation_key.")
+    _require_text(value, "operation_key", 128)
+    value.encode("utf-8")
+    return value
+
+
+def _ephemeral(operation_key: str | None) -> None:
+    if operation_key is not None:
+        raise CapabilityError("Operation keys require a file-backed database.")
+
+
+class AsyncNexRAG:
+    """A local lexical index bound to the caller's loop on first use.
+
+    Reuse the client for related operations. Pass database to persist public text in a local SQLite file.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, database: str | Path | None = None) -> None:
         self._pid = os.getpid()
+        if database is not None and str(database) in ("", ":memory:"):
+            raise ValueError("database must be a local filename.")
+        self._database = None if database is None else Path(database).absolute()
         self._binding = threading.Lock()
         self._loop: asyncio.AbstractEventLoop | None = None
         self._serial = asyncio.Lock()
-        self._engine: LocalEngine | None = None
+        self._engine: LocalEngine | Catalog | None = None
         self._closing: asyncio.Task[None] | None = None
 
     def _bind(self) -> asyncio.AbstractEventLoop:
@@ -53,15 +89,19 @@ class AsyncNexRAG:
             raise EngineClosedError(_CLOSED)
 
     @asynccontextmanager
-    async def _use(self) -> AsyncIterator[LocalEngine]:
-        # Local operations run without suspension. Let other tasks run between requests.
+    async def _use(self, *, create: bool = False) -> AsyncIterator[LocalEngine | Catalog]:
+        # Yield between requests even when using the in-memory engine.
         await asyncio.sleep(0)
         self._check_open()
         # One admitted operation at a time for this single local index. Close
         # joins the same FIFO after admitted calls, rejecting new arrivals.
         async with self._serial:
             if self._engine is None:
-                self._engine = LocalEngine()
+                self._engine = (
+                    LocalEngine()
+                    if self._database is None
+                    else await _worker(Catalog, self._database, create=create)
+                )
             yield self._engine
 
     async def __aenter__(self) -> Self:
@@ -78,9 +118,9 @@ class AsyncNexRAG:
 
     async def _drain(self) -> None:
         async with self._serial:
-            if self._engine is not None:
+            if isinstance(self._engine, LocalEngine):
                 await self._engine.aclose()
-                self._engine = None
+            self._engine = None
 
     async def aclose(self) -> None:
         """Drain admitted calls and release the local index exactly once."""
@@ -89,24 +129,75 @@ class AsyncNexRAG:
             self._closing = loop.create_task(self._drain())
         await asyncio.shield(self._closing)
 
-    async def ingest(self, text: str, *, source: str | None = None) -> WriteReceipt:
+    async def ingest(
+        self, text: str, *, source: str | None = None, operation_key: str | None = None
+    ) -> WriteReceipt:
         """Index text as a new document. The source is a display label."""
-        async with self._use() as engine:
+        if self._database is not None:
+            _key(operation_key)
+        async with self._use(create=True) as engine:
+            if isinstance(engine, Catalog):
+                return await _worker(
+                    engine.ingest, text, source=source, operation_key=_key(operation_key)
+                )
+            _ephemeral(operation_key)
             return await engine.ingest(text, source=source)
 
-    async def update(self, document_id: str, text: str, *, expected_revision: str) -> WriteReceipt:
+    async def update(
+        self,
+        document_id: str,
+        text: str | None = None,
+        *,
+        expected_revision: str,
+        source: str | None = None,
+        operation_key: str | None = None,
+    ) -> WriteReceipt:
         """Replace a document only if the expected revision is current."""
         async with self._use() as engine:
+            if isinstance(engine, Catalog):
+                return await _worker(
+                    engine.update,
+                    document_id,
+                    text,
+                    expected_revision=expected_revision,
+                    source=source,
+                    operation_key=_key(operation_key),
+                )
+            _ephemeral(operation_key)
+            if source is not None:
+                raise CapabilityError("Source changes require a file-backed database.")
+            if text is None:
+                raise ValueError("Provide replacement text.")
             return await engine.update(document_id, text, expected_revision=expected_revision)
 
-    async def delete(self, document_id: str, *, expected_revision: str) -> WriteReceipt:
+    async def delete(
+        self, document_id: str, *, expected_revision: str, operation_key: str | None = None
+    ) -> WriteReceipt:
         """Delete a document only if the expected revision is current."""
         async with self._use() as engine:
+            if isinstance(engine, Catalog):
+                return await _worker(
+                    engine.delete,
+                    document_id,
+                    expected_revision=expected_revision,
+                    operation_key=_key(operation_key),
+                )
+            _ephemeral(operation_key)
             return await engine.delete(document_id, expected_revision=expected_revision)
+
+    async def receipt(self, operation_key: str) -> WriteReceipt | None:
+        """Look up the original commit, even if the document changed since."""
+        key = _key(operation_key)
+        async with self._use() as engine:
+            if isinstance(engine, Catalog):
+                return await _worker(engine.receipt, key)
+            raise CapabilityError("Receipts require a file-backed database.")
 
     async def retrieve(self, query: str, *, top_k: int = 5) -> RetrievalResult:
         """Return lexical evidence without calling a model."""
         async with self._use() as engine:
+            if isinstance(engine, Catalog):
+                return await _worker(engine.retrieve, query, top_k=top_k)
             return await engine.retrieve(query, top_k=top_k)
 
     async def query(self, question: str) -> Never:
@@ -135,11 +226,11 @@ class NexRAG:
     owner loop. For applications running an event loop, use AsyncNexRAG.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, database: str | Path | None = None) -> None:
         self._pid = os.getpid()
         self._serial = threading.Lock()
         self._closing = threading.Event()
-        self._client = AsyncNexRAG()
+        self._client = AsyncNexRAG(database=database)
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
@@ -205,21 +296,47 @@ class NexRAG:
                 self._loop = None
                 self._thread = None
 
-    def ingest(self, text: str, *, source: str | None = None) -> WriteReceipt:
+    def ingest(
+        self, text: str, *, source: str | None = None, operation_key: str | None = None
+    ) -> WriteReceipt:
         """Index text as a new document. The source is a display label."""
-        return self._call(lambda: self._client.ingest(text, source=source))
+        return self._call(
+            lambda: self._client.ingest(text, source=source, operation_key=operation_key)
+        )
 
-    def update(self, document_id: str, text: str, *, expected_revision: str) -> WriteReceipt:
+    def update(
+        self,
+        document_id: str,
+        text: str | None = None,
+        *,
+        expected_revision: str,
+        source: str | None = None,
+        operation_key: str | None = None,
+    ) -> WriteReceipt:
         """Replace a document only if the expected revision is current."""
         return self._call(
-            lambda: self._client.update(document_id, text, expected_revision=expected_revision)
+            lambda: self._client.update(
+                document_id,
+                text,
+                expected_revision=expected_revision,
+                source=source,
+                operation_key=operation_key,
+            )
         )
 
-    def delete(self, document_id: str, *, expected_revision: str) -> WriteReceipt:
+    def delete(
+        self, document_id: str, *, expected_revision: str, operation_key: str | None = None
+    ) -> WriteReceipt:
         """Delete a document only if the expected revision is current."""
         return self._call(
-            lambda: self._client.delete(document_id, expected_revision=expected_revision)
+            lambda: self._client.delete(
+                document_id, expected_revision=expected_revision, operation_key=operation_key
+            )
         )
+
+    def receipt(self, operation_key: str) -> WriteReceipt | None:
+        """Look up a durable commit after an interrupted write."""
+        return self._call(lambda: self._client.receipt(operation_key))
 
     def retrieve(self, query: str, *, top_k: int = 5) -> RetrievalResult:
         """Return lexical evidence without calling a model."""

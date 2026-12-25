@@ -6,7 +6,7 @@
 
 ## Delivery sequence
 
-Each milestone is a candidate release boundary. Each sprint ends with a separate demo, review of evidence and limitations, and maintainer acceptance before proceeding. The first ticket in each milestone depends on the previous milestone's last sprint. Within a milestone the numbered tickets run in order. Milestone completion alone does not publish a package.
+Each milestone is a candidate release boundary. Each sprint ends with a separate demo, review of evidence and limitations, and a recorded technical acceptance decision before proceeding. The first ticket in each milestone depends on the previous milestone's last sprint. Within a milestone the numbered tickets run in order. Milestone completion alone does not publish a package.
 
 ### [1.0.0a1](https://github.com/kevinrawal/nexrag/milestone/1) · Offline SDK and durable document lifecycle
 
@@ -56,7 +56,7 @@ Each milestone is a candidate release boundary. Each sprint ends with a separate
 - **Alpha 2** adds protected operation and shared providers. Attach the two-reader and external-service conformance reports before advertising support. Resolve ING-01 and ING-02 in S02–03, SDK-04 in S04, Q1–Q3 in S06, then repeat protected streaming checks in S07. Carry unresolved risks in the relevant release notes.
 - **Alpha 3** completes generation, operational controls and reproducible evaluation. Preserve terminal outcomes, bound concurrency and compare configurations on the same labeled fixtures. Publish latency, cost, memory and quality measurements with the hardware, dataset, plan and provider versions. Review thresholds before promoting presets.
 - **Beta** requires a complete install-to-answer walkthrough, working documentation and initial Studio functionality. Switch to the final import path and freeze public signatures only after the compatibility review. Keep earlier adapters experimental until verified.
-- **RC and stable** require zero open P0s and no unresolved P1 in any advertised capability. Review the [audit checks](engineering/audits/0.5.0/verification.md), release recovery, artifact provenance and known limitations. Qualify the exact artifacts. Publishing requires explicit maintainer approval.
+- **RC and stable** require zero open P0s and no unresolved P1 in any advertised capability. Review the [audit checks](engineering/audits/0.5.0/verification.md), release recovery, artifact provenance and known limitations. Qualify the exact artifacts. The maintainer authorized production delivery after verification of all release gates.
 
 ## Acceptance record for every sprint
 
