@@ -1,0 +1,65 @@
+name: Qualify NexRAG v1
+
+on:
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths:
+      - ".github/workflows/qualify-v1.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      qdrant:
+        image: qdrant/qdrant:v1.18.1
+        ports:
+          - 6333/tcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check locked dependencies and code
+        run: |
+          uv sync --locked --extra dev
+          uv run --locked --extra dev ruff check src tests
+          uv run --locked --extra dev mypy src/nexrag
+      - name: Wait for Qdrant
+        env:
+          QDRANT_PORT: ${{ job.services.qdrant.ports[6333] }}
+        run: |
+          endpoint="http://127.0.0.1:$QDRANT_PORT"
+          curl --fail --silent --show-error --retry 10 --retry-connrefused "$endpoint/readyz"
+          echo "NEXRAG_TEST_QDRANT_URL=$endpoint" >> "$GITHUB_ENV"
+      - name: Run repository qualification suite
+        run: >-
+          uv run --locked --extra dev --extra postgres --extra qdrant
+          --extra openai --extra gemini --extra groq --extra chromadb --extra bm25 --extra tiktoken
+          --with pgserver==0.1.4
+          --with pypdf==6.12.1
+          --with "docling-slim[format-markdown]==2.159.2"
+          pytest -q -o addopts= --cov=nexrag.v1 --cov-fail-under=90
+          --junitxml=qualification.xml
+      - name: Require complete test evidence
+        run: |
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          suite = ET.parse("qualification.xml")
+          if suite.findall(".//skipped"):
+              raise SystemExit("Release qualification contains skipped tests.")
+          if not suite.findall(".//testcase"):
+              raise SystemExit("Release qualification ran no tests.")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: v1-qualification
+          path: qualification.xml
+          if-no-files-found: warn

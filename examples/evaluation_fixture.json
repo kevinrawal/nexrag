@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "documents": [
+    {"id": "rail", "text": "The Paris train leaves daily."},
+    {"id": "ferry", "text": "The Oslo ferry leaves every Monday."}
+  ],
+  "cases": [
+    {"id": "rail-time", "query": "Paris train", "relevant_ids": ["rail"]},
+    {"id": "ferry-time", "query": "Oslo ferry", "relevant_ids": ["ferry"]},
+    {"id": "unknown", "query": "Jupiter", "relevant_ids": []}
+  ],
+  "thresholds": {"min_recall_at_k": 1.0, "min_abstention_accuracy": 1.0, "max_total_cost_usd": 0.0}
+}
