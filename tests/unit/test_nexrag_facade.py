@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from nexrag import NexRAG
 from nexrag.caches.memory import InMemoryQueryCache
 from nexrag.core.interfaces.query_cache import BaseQueryCache
 from nexrag.core.models.result import PipelineResult
@@ -18,6 +17,7 @@ from nexrag.defaults.context_strategy import WindowStrategy
 from nexrag.defaults.rate_limiter import TokenBucketRateLimiter
 from nexrag.defaults.session_store import InMemorySessionStore
 from nexrag.exceptions import LLMRateLimitError
+from nexrag.legacy import NexRAG
 
 
 def _make_pipeline() -> NexRAG:

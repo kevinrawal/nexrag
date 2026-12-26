@@ -1,7 +1,9 @@
 """Basic smoke tests — verify the package is importable and structured correctly."""
 
+import tomllib
+from pathlib import Path
+
 import nexrag
-from nexrag import NexRAG, PipelineResult, RunMetrics
 from nexrag.exceptions import (
     ChunkError,
     ClassResolutionError,
@@ -21,12 +23,20 @@ from nexrag.exceptions import (
     VectorDBError,
     VectorDBUpsertError,
 )
+from nexrag.legacy import NexRAG, PipelineResult, RunMetrics
 
 
 def test_version_exists():
     assert hasattr(nexrag, "__version__")
     assert isinstance(nexrag.__version__, str)
-    assert nexrag.__version__ == "0.5.0"
+    with (Path(__file__).resolve().parents[2] / "pyproject.toml").open("rb") as file:
+        assert nexrag.__version__ == tomllib.load(file)["project"]["version"]
+
+
+def test_stable_namespace_opens_redesigned_engine():
+    with nexrag.NexRAG() as client:
+        client.ingest("Paris trains leave daily.")
+        assert client.retrieve("Paris").evidence
 
 
 def test_public_api_importable():
