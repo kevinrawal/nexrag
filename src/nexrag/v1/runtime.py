@@ -9,7 +9,7 @@ from collections import OrderedDict
 from collections.abc import Awaitable, Callable
 from contextvars import Context
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Protocol
 from uuid import uuid4
 
 from nexrag.exceptions import NexRAGError
@@ -51,6 +51,13 @@ class OperationEvent:
     status: Status
     attempts: int
     elapsed_ms: float
+    used_fallback: bool = False
+
+
+class SharedQuota(Protocol):
+    """A host-configured, atomic admission authority."""
+
+    async def reserve(self, scope: str) -> bool: ...
 
 
 class Runtime:
@@ -65,9 +72,12 @@ class Runtime:
         self,
         limits: RuntimeLimits,
         observer: Callable[[OperationEvent], Awaitable[None]] | None = None,
+        *,
+        shared_quota: SharedQuota | None = None,
     ) -> None:
         self._limits = limits
         self._observer = observer
+        self._shared_quota = shared_quota
         self._loop: asyncio.AbstractEventLoop | None = None
         self._queue: asyncio.Queue[OperationEvent] = asyncio.Queue(limits.observer_queue)
         self._observer_task: asyncio.Task[None] | None = None
@@ -137,11 +147,15 @@ class Runtime:
         operation: Callable[[], Awaitable[T]],
         *,
         replay_safe: bool = False,
+        fallback: Callable[[], Awaitable[T]] | None = None,
     ) -> T:
         """Run under one total timeout across all attempts."""
+        if fallback is not None and not replay_safe:
+            raise ValueError("Fallback requires an explicitly replay-safe read.")
         self._bind()
         start = time.monotonic()
         attempts = 0
+        used_fallback = False
         status: Status = "failed"
         admitted = False
         timeout = asyncio.timeout(self._limits.deadline_seconds)
@@ -150,21 +164,35 @@ class Runtime:
             self._admit(scope, start)
             admitted = True
             async with timeout:
+                if self._shared_quota is not None:
+                    try:
+                        reserved = await self._shared_quota.reserve(scope)
+                    except Exception:
+                        reserved = False
+                    if reserved is not True:
+                        status = "limited"
+                        raise AdmissionError("Shared admission could not be confirmed.")
                 while True:
                     attempts += 1
                     try:
                         value = await operation()
                     except TransientProviderError:
-                        if not replay_safe or attempts > self._limits.retry_reads:
+                        if not replay_safe:
                             raise
-                        await asyncio.sleep(0.025 * 2 ** (attempts - 1))
-                    else:
-                        if timeout.expired():
-                            raise TimeoutError("The operation exceeded its deadline.")
-                        status = "ok"
-                        return value
+                        if attempts <= self._limits.retry_reads:
+                            await asyncio.sleep(0.025 * 2 ** (attempts - 1))
+                            continue
+                        if fallback is None:
+                            raise
+                        used_fallback = True
+                        attempts += 1
+                        value = await fallback()
+                    if timeout.expired():
+                        raise TimeoutError("The operation exceeded its deadline.")
+                    status = "ok"
+                    return value
         except AdmissionError:
-            status = "limited" if not admitted else "failed"
+            status = "limited" if not admitted or status == "limited" else "failed"
             raise
         except TimeoutError:
             status = "timed_out" if timeout.expired() else "failed"
@@ -175,7 +203,9 @@ class Runtime:
         finally:
             if not self._closed or admitted:
                 self._emit(
-                    OperationEvent(trace, status, attempts, (time.monotonic() - start) * 1000)
+                    OperationEvent(
+                        trace, status, attempts, (time.monotonic() - start) * 1000, used_fallback
+                    )
                 )
             if admitted:
                 self._active -= 1
