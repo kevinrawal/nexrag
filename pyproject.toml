@@ -47,7 +47,7 @@ nexrag-v1 = "nexrag.v1.cli:main"
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2,<4"]
-qdrant = ["qdrant-client>=1.21,<2"]
+qdrant = ["qdrant-client>=1.18,<1.19"]
 
 
 # Provider extras — install only what you use.
