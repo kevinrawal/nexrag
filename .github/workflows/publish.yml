@@ -14,7 +14,15 @@ on:
         default: true
 
 jobs:
+  qualify:
+    if: ${{ !inputs.dry_run }}
+    uses: ./.github/workflows/qualify-v1.yml
+    permissions:
+      contents: read
+
   build-and-publish:
+    needs: qualify
+    if: ${{ always() && (inputs.dry_run || needs.qualify.result == 'success') }}
     name: Build and publish to PyPI
     runs-on: ubuntu-latest
     environment: pypi
