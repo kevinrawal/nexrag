@@ -221,3 +221,30 @@ def test_replaced_catalog_error_is_preserved(catalog: Catalog, tmp_path: Path) -
     (tmp_path / "replacement.sqlite").replace(tmp_path / "catalog.sqlite")
     with pytest.raises(CapabilityError, match="replaced"):
         store.lookup(version, keys)
+
+
+def test_offline_vector_store_footprint(tmp_path: Path) -> None:
+    """Run with pytest -s to print the file sizes for 1000 binary64 vectors."""
+    path = tmp_path / "footprint.sqlite"
+    catalog = Catalog(path, create=True)
+    catalog.ingest("\n\n".join(f"passage {i}" for i in range(1_000)), operation_key="corpus")
+    snapshot = catalog._exact_snapshot(None, None, None)
+    profile = SQLiteVectorProfile("offline", "v1", 384)
+    vector = (1.0,) * profile.dimensions
+    entries = {
+        VectorKey.from_passage(snapshot.version.incarnation, item, profile, item.text): vector
+        for item in snapshot.evidence
+    }
+    before = path.stat().st_size
+    store = _store(catalog)
+    store.publish(snapshot.version, entries, max_entries=1_000)
+    after = path.stat().st_size
+    assert len(entries) == _raw_count(catalog) == 1_000
+    reopened = _store(Catalog(path))
+    assert reopened.lookup(snapshot.version, tuple(entries)) == entries
+    assert reopened.purge(snapshot.version.incarnation) == len(entries)
+    print(
+        f"catalog before: {before:,} bytes; populated: {after:,} bytes; "
+        f"increase: {after - before:,} bytes; after purge: {path.stat().st_size:,} bytes; "
+        f"vector payload: {len(entries) * profile.dimensions * 8:,} bytes"
+    )
