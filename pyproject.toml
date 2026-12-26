@@ -47,6 +47,7 @@ nexrag-v1 = "nexrag.v1.cli:main"
 nexrag-eval = "nexrag.v1.eval_cli:main"
 
 [project.optional-dependencies]
+redis = ["redis>=7,<9"]
 postgres = ["psycopg[binary]>=3.2,<4"]
 qdrant = ["qdrant-client>=1.18,<1.19"]
 
@@ -237,6 +238,7 @@ module = [
     "cohere",
     "sentence_transformers",
     "pypdf",
+    "redis.*",
     "regex",
     "pinecone",
     "tiktoken",
