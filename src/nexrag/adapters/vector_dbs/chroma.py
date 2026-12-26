@@ -19,7 +19,7 @@ Production deployment:
               host: chroma.internal
               port: 8000
 
-Requires: pip install "nexrag[chromadb]"  (chromadb)
+This legacy adapter requires a host-managed chromadb installation.
 """
 
 from __future__ import annotations
@@ -301,7 +301,7 @@ class ChromaDBAdapter(BaseVectorDB):
         except ImportError as e:
             raise VectorDBConnectionError(
                 "chromadb package is required for ChromaDBAdapter. "
-                'Install it: pip install "nexrag[chromadb]" or pip install chromadb',
+                'The legacy adapter requires a separately managed chromadb installation.',
                 stage="pipeline",
                 component="ChromaDBAdapter",
                 cause=e,

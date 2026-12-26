@@ -1,6 +1,14 @@
 name: Qualify live OpenAI adapter
 
 on:
+  workflow_call:
+    inputs:
+      generation_model:
+        type: string
+        default: gpt-4.1-mini
+      embedding_model:
+        type: string
+        default: text-embedding-3-small
   workflow_dispatch:
     inputs:
       generation_model:

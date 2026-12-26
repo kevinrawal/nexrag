@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NexRAG Studio</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/studio.js" defer></script>
+</head>
+<body>
+  <main>
+    <h1>NexRAG Studio</h1>
+    <p>Search text with your installed SDK. The loopback server processes the text in memory for each search.</p>
+    <form id="search">
+      <label for="text">Document text</label>
+      <textarea id="text" name="text" maxlength="65536" required>Paris trains leave daily.</textarea>
+      <label for="query">Query</label>
+      <input id="query" name="query" maxlength="4096" value="Paris" required>
+      <div class="actions">
+        <button type="submit">Retrieve evidence</button>
+        <button id="clear" type="button">Clear text and result</button>
+        <button id="export" type="button">Export public profile</button>
+      </div>
+    </form>
+    <section aria-labelledby="results">
+      <h2 id="results">Result</h2>
+      <p id="status" role="status"></p>
+      <pre id="evidence"></pre>
+    </section>
+  </main>
+</body>
+</html>

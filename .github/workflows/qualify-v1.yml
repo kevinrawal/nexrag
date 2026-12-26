@@ -19,6 +19,10 @@ jobs:
         image: qdrant/qdrant:v1.18.1
         ports:
           - 6333/tcp
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379/tcp
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
@@ -30,11 +34,10 @@ jobs:
           uv sync --locked --extra dev
           uv run --locked --extra dev ruff check src tests
           uv run --locked --extra dev mypy src/nexrag
-      - name: Audit locked preview profiles
+      - name: Audit locked release dependencies
         run: |
-          uv export --locked --no-dev --no-hashes --no-emit-project \
-            --extra openai --extra postgres --extra qdrant --extra pdf --extra tiktoken \
-            --output-file audit-requirements.txt
+          uv export --locked --all-extras --no-dev --no-hashes --no-emit-project \
+            --output-file audit-requirements.txt >/dev/null
           uvx pip-audit==2.10.1 --no-deps --disable-pip -r audit-requirements.txt \
             --format json --output dependency-audit.json
       - name: Wait for Qdrant
@@ -47,11 +50,16 @@ jobs:
       - name: Run repository qualification suite
         run: >-
           uv run --locked --extra dev --extra postgres --extra qdrant
-          --extra openai --extra gemini --extra groq --extra chromadb --extra bm25 --extra tiktoken --extra pdf
+          --extra openai --extra gemini --extra groq --extra bm25 --extra tiktoken --extra pdf
           --with pgserver==0.1.4
+          --with chromadb==1.5.9
           --with "docling-slim[format-markdown]==2.159.2"
           pytest -q -o addopts= --cov=nexrag.v1 --cov-fail-under=90
           --junitxml=qualification.xml
+      - name: Verify shared Redis admission
+        env:
+          NEXRAG_TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports[6379] }}
+        run: uv run --locked --extra redis python engineering/qualification/redis_quota.py
       - name: Require complete test evidence
         run: |
           python - <<'PY'
@@ -85,7 +93,7 @@ jobs:
             python: "3.12"
           - os: ubuntu-latest
             python: "3.13"
-          - os: macos-latest
+          - os: macos-15-intel
             python: "3.12"
           - os: windows-latest
             python: "3.12"
@@ -98,7 +106,7 @@ jobs:
       - name: Test installed wheel
         shell: bash
         run: |
-          uv build --wheel --out-dir dist
+          uv build --force-pep517 --wheel --out-dir dist
           uv venv --python "${{ matrix.python }}" .wheel-test
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             runtime=.wheel-test/Scripts/python.exe
@@ -107,5 +115,6 @@ jobs:
           fi
           uv pip install --python "$runtime" dist/*.whl pytest
           "$runtime" -m pytest -q -o addopts= --import-mode=importlib             tests/unit/test_v1_local.py tests/unit/test_v1_catalog.py tests/unit/test_v1_profiles.py
+          "$runtime" -I -c "from nexrag import NexRAG; engine = NexRAG(); engine.close()"
           "$runtime" examples/offline_retrieval.py
           "$runtime" examples/durable_retrieval.py

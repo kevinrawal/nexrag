@@ -74,7 +74,7 @@ jobs:
         run: uv run pytest tests/unit/ -v
 
       - name: Build package
-        run: uv build
+        run: uv build --force-pep517
 
       - name: Verify installed release wheel
         env:
@@ -85,7 +85,7 @@ jobs:
           .release-test/bin/python -I - <<'PY'
           import os
           from importlib.metadata import version
-          from nexrag.v1 import NexRAG
+          from nexrag import NexRAG
 
           assert version("nexrag") == os.environ["INPUT_VERSION"]
           with NexRAG() as engine:
@@ -95,7 +95,7 @@ jobs:
           .release-test/bin/python -I examples/durable_retrieval.py
 
       - name: Record artifact digests
-        run: sha256sum dist/*.whl dist/*.tar.gz > SHA256SUMS
+        run: sha256sum dist/*.whl dist/*.tar.gz | tee SHA256SUMS
 
       - uses: actions/upload-artifact@v4
         with:

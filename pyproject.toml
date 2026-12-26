@@ -1,10 +1,10 @@
 [build-system]
-requires = ["uv_build>=0.11.16,<0.12.0"]
+requires = ["uv_build==0.11.16"]
 build-backend = "uv_build"
 
 [project]
 name = "nexrag"
-version = "0.5.0"
+version = "1.0.0"
 description = "Framework-agnostic RAG pipeline SDK. Plug in any component, swap any stage, configure everything in YAML"
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -24,7 +24,7 @@ keywords = [
     "sdk",
 ]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
@@ -43,7 +43,9 @@ dependencies = [
 ]
 
 [project.scripts]
+nexrag = "nexrag.v1.cli:main"
 nexrag-v1 = "nexrag.v1.cli:main"
+nexrag-studio = "nexrag.v1.studio:main"
 nexrag-eval = "nexrag.v1.eval_cli:main"
 
 [project.optional-dependencies]
@@ -69,12 +71,6 @@ groq = [
 ollama = [
     "ollama>=0.1",
     "httpx>=0.27",
-]
-chromadb = [
-    "chromadb>=1.5.9",
-]
-pinecone = [
-    "pinecone>=5.0",
 ]
 huggingface = [
     "huggingface-hub>=0.20",
@@ -134,8 +130,6 @@ all-providers = [
     "nexrag[gemini]",
     "nexrag[groq]",
     "nexrag[ollama]",
-    "nexrag[chromadb]",
-    "nexrag[pinecone]",
     "nexrag[huggingface]",
 ]
 all-chunkers = [
@@ -164,6 +158,9 @@ all-retrieval = [
 ]
 # Full bundle — dev/CI only; installs heavy deps (PyTorch via sentence-transformers)
 all = [
+    "nexrag[postgres]",
+    "nexrag[qdrant]",
+    "nexrag[redis]",
     "nexrag[all-providers]",
     "nexrag[all-loaders]",
     "nexrag[all-retrieval]",

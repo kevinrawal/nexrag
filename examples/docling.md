@@ -5,7 +5,7 @@ Use a converter when the application already controls how documents should be ex
 From the repository root, reproduce the optional integration tests on Python 3.12.
 
 ```sh
-uv run --no-project --with . --with pytest --with 'docling-slim[format-markdown]==2.159.2' --with pypdf==6.12.1 python -m pytest tests/unit/test_v1_sources.py -q
+uv run --no-project --with . --with pytest --with 'docling-slim[format-markdown]==2.159.2' --with pypdf==7.4.2 python -m pytest tests/unit/test_v1_sources.py -q
 ```
 
 Pass the configured converter to the adapter.
