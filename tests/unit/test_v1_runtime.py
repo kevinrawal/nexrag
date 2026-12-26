@@ -85,3 +85,47 @@ def test_deadline_is_total_and_scoped_limits_are_independent() -> None:
         assert [event.status for event in events] == ["timed_out", "limited", "ok"]
 
     asyncio.run(run())
+
+
+def test_async_sdk_generation_uses_host_runtime_and_stream_deadline() -> None:
+    from contextlib import aclosing
+
+    from nexrag.v1 import AsyncNexRAG
+    from nexrag.v1.generation import Delta, ExtractiveGenerator
+
+    async def run() -> None:
+        events = []
+
+        async def observe(event: OperationEvent) -> None:
+            events.append(event)
+
+        class SlowProvider:
+            def __init__(self) -> None:
+                self.closed = False
+
+            async def stream(self, prompt):
+                try:
+                    await asyncio.Event().wait()
+                    yield Delta("unused", (1,))
+                finally:
+                    self.closed = True
+
+        runtime = Runtime(RuntimeLimits(rate_per_scope=1), observe)
+        async with AsyncNexRAG() as client:
+            await client.ingest("Paris trains")
+            provider = ExtractiveGenerator()
+            assert (await client.answer("Paris", provider, runtime=runtime)).status == "ok"
+            with pytest.raises(AdmissionError):
+                await client.answer("Paris", provider, runtime=runtime)
+            slow = SlowProvider()
+            async with aclosing(
+                client.stream_answer("Paris", slow, deadline_seconds=0.01)
+            ) as stream:
+                assert (await anext(stream)).kind == "start"
+                event = await anext(stream)
+                assert event.answer is not None and event.answer.status == "timed_out"
+                assert slow.closed
+        await runtime.aclose()
+        assert [event.status for event in events] == ["ok", "limited"]
+
+    asyncio.run(run())
