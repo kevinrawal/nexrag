@@ -63,3 +63,41 @@ jobs:
           name: v1-qualification
           path: qualification.xml
           if-no-files-found: warn
+
+
+  platform-smoke:
+    name: Package smoke (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.12"
+          - os: ubuntu-latest
+            python: "3.13"
+          - os: macos-latest
+            python: "3.12"
+          - os: windows-latest
+            python: "3.12"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Test installed wheel
+        shell: bash
+        run: |
+          uv build --wheel --out-dir dist
+          uv venv --python "${{ matrix.python }}" .wheel-test
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            runtime=.wheel-test/Scripts/python.exe
+          else
+            runtime=.wheel-test/bin/python
+          fi
+          uv pip install --python "$runtime" dist/*.whl pytest
+          "$runtime" -m pytest -q -o addopts= --import-mode=importlib             tests/unit/test_v1_local.py tests/unit/test_v1_catalog.py tests/unit/test_v1_profiles.py
+          "$runtime" examples/offline_retrieval.py
+          "$runtime" examples/durable_retrieval.py

@@ -29,20 +29,26 @@ def test_local_search_uses_literal_inputs_without_network_or_persistence(
         attempts.append(args)
         raise AssertionError("Local retrieval attempted a network operation")
 
-    monkeypatch.setattr(socket, "getaddrinfo", reject_network)
-    monkeypatch.setattr(socket.socket, "connect", reject_network)
-    monkeypatch.setattr(socket.socket, "connect_ex", reject_network)
     path = tmp_path / "manual.txt"
     path.write_text("unrequested", encoding="utf-8")
     url = "https://example.invalid/timetable"
-    with NexRAG() as rag:
-        rag.ingest(path.name)
-        rag.ingest(url)
-        assert rag.retrieve("unrequested").status == "insufficient_evidence"
-        assert rag.retrieve("manual").evidence[0].text == path.name
-        assert rag.retrieve("timetable").evidence[0].text == url
-        with pytest.raises(CapabilityError):
-            rag.query("When does the train leave?")
+
+    async def exercise() -> None:
+        # Windows asyncio creates its loopback wakeup socket during loop startup.
+        # Install the guard after startup, before any SDK use.
+        monkeypatch.setattr(socket, "getaddrinfo", reject_network)
+        monkeypatch.setattr(socket.socket, "connect", reject_network)
+        monkeypatch.setattr(socket.socket, "connect_ex", reject_network)
+        async with AsyncNexRAG() as rag:
+            await rag.ingest(path.name)
+            await rag.ingest(url)
+            assert (await rag.retrieve("unrequested")).status == "insufficient_evidence"
+            assert (await rag.retrieve("manual")).evidence[0].text == path.name
+            assert (await rag.retrieve("timetable")).evidence[0].text == url
+            with pytest.raises(CapabilityError):
+                await rag.query("When does the train leave?")
+
+    asyncio.run(exercise())
     assert not attempts
     assert list(tmp_path.rglob("*")) == [path]
     assert path.read_text(encoding="utf-8") == "unrequested"
