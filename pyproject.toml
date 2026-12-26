@@ -44,6 +44,7 @@ dependencies = [
 
 [project.scripts]
 nexrag-v1 = "nexrag.v1.cli:main"
+nexrag-studio = "nexrag.v1.studio:main"
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.2,<4"]

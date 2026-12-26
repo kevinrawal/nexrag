@@ -40,14 +40,17 @@
     <section class="docs-panel">
       <h2>Local quickstart</h2>
       <p>Use Python 3.12. The preview lives on GitHub while release qualification is in progress.</p>
-      <pre><code>uv pip install "nexrag @ git+https://github.com/kevinrawal/nexrag.git@240a883"
-
-from nexrag.v1 import NexRAG
+      <pre><code>uv pip install "nexrag @ git+https://github.com/kevinrawal/nexrag.git@240a883"</code></pre>
+      <pre><code>from nexrag.v1 import NexRAG
 
 with NexRAG() as engine:
     engine.ingest("Paris trains leave daily.", source="timetable")
     evidence = engine.retrieve("Paris").evidence
     print(evidence[0].text)</code></pre>
+    </section>
+    <section class="docs-panel">
+      <h2>Run Studio locally</h2>
+      <p>From the Studio preview checkout, run <code>uv run nexrag-studio</code> and open the printed loopback URL. Studio handles one document per request and discards it after search.</p>
     </section>
     <section class="docs-panel">
       <h2>Integration guides</h2>

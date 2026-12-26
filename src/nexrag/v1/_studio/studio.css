@@ -1,0 +1,13 @@
+:root { color-scheme: dark; font: 16px/1.55 system-ui, sans-serif; }
+body { margin: 0; background: #16171d; color: #f5f5fa; }
+main { width: min(100% - 2rem, 54rem); margin: clamp(2rem, 8vw, 5rem) auto; }
+h1 { font-size: clamp(2.25rem, 7vw, 4rem); line-height: 1.1; margin: 0; }
+form, section { padding: 1rem; margin-top: 1rem; border: 1px solid #5a5e76; border-radius: .65rem; }
+label { display: block; margin: .5rem 0; }
+textarea, input, button { font: inherit; color: inherit; border: 1px solid #868ca8; border-radius: .4rem; }
+textarea, input { box-sizing: border-box; width: 100%; padding: .65rem; background: #242631; }
+textarea { min-height: 9rem; resize: vertical; }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
+button { padding: .5rem .9rem; min-height: 44px; background: #403e75; cursor: pointer; }
+:focus-visible { outline: 2px solid #c5c4ff; outline-offset: 4px; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
