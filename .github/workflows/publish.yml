@@ -76,8 +76,35 @@ jobs:
       - name: Build package
         run: uv build
 
-      - name: Show build artifacts
-        run: ls -lh dist/
+      - name: Verify installed release wheel
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          uv venv --python 3.12 .release-test
+          uv pip install --python .release-test/bin/python dist/*.whl
+          .release-test/bin/python -I - <<'PY'
+          import os
+          from importlib.metadata import version
+          from nexrag.v1 import NexRAG
+
+          assert version("nexrag") == os.environ["INPUT_VERSION"]
+          with NexRAG() as engine:
+              engine.ingest("Paris trains leave daily.")
+              assert engine.retrieve("Paris").evidence
+          PY
+          .release-test/bin/python -I examples/durable_retrieval.py
+
+      - name: Record artifact digests
+        run: sha256sum dist/*.whl dist/*.tar.gz > SHA256SUMS
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexrag-release-artifacts
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            SHA256SUMS
+          if-no-files-found: error
 
       - name: Publish to PyPI
         if: ${{ !inputs.dry_run }}
