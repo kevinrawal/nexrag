@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
-from collections.abc import AsyncIterator, Callable, Coroutine, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Coroutine, Sequence
 from concurrent.futures import Future
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from contextvars import ContextVar
 from dataclasses import fields
 from pathlib import Path
@@ -19,20 +19,32 @@ from nexrag.exceptions import NexRAGError
 from ._catalog import Catalog
 from ._local import _MAX_DOCUMENT_CHARS, LocalEngine, _require_text
 from ._protection import Binding
-from .access import Action, Policy, Scope
+from .access import AccessDeniedError, Action, Policy, Scope
 from .contracts import (
     CapabilityError,
     CapacityError,
+    CatalogError,
     EngineClosedError,
+    Evidence,
     RetrievalResult,
     SourceOutcome,
     WriteReceipt,
 )
+from .generation import (
+    Answer,
+    ContentPolicy,
+    ContextBudget,
+    GenerationStream,
+    Generator,
+    StreamEvent,
+    pack_context,
+)
 from .hybrid import Encoder, RankedResult, Strategy
 from .sources import FileSource, ParseLimits, Parser, TextSource, _prepare_source
-from .state import EvidenceCache, Session, SessionStore, Turn
+from .state import EvidenceCache, ScopeChangedError, Session, SessionStore, Turn
 
 _DEFAULT_LIMITS = ParseLimits()
+_DEFAULT_CONTEXT = ContextBudget()
 _CLOSED = "This engine has been closed. Create a new client."
 _NO_GENERATION = "Generation is unavailable in the local profile. Use retrieve() for evidence."
 _IN_SYNC_CALL: ContextVar[bool] = ContextVar("nexrag_in_sync_call", default=False)
@@ -356,6 +368,78 @@ class AsyncNexRAG:
     async def clear_history(self, session_id: str, *, expected_version: int) -> Session:
         return await self._history(session_id, clear=True, expected_version=expected_version)
 
+    async def _authorize_answer(self, evidence: tuple[Evidence, ...]) -> bool:
+        async with self._use("generate") as engine:
+            if not isinstance(engine, Catalog) or engine.binding is None:
+                return self._protection is None
+            binding = engine.binding
+
+            def confirm() -> bool:
+                for item in evidence:
+                    binding.authorize("generate", item.document_id)
+                binding.validate(engine, Turn("generation", evidence), session=False)
+                return True
+
+            return await _worker(confirm)
+
+    def stream_answer(
+        self,
+        question: str,
+        provider: Generator,
+        *,
+        budget: ContextBudget = _DEFAULT_CONTEXT,
+        policy: ContentPolicy | None = None,
+        top_k: int = 5,
+    ) -> AsyncGenerator[StreamEvent, None]:
+        """Yield generation events and close the provider on early exit."""
+        return self._answer_events(question, provider, budget=budget, policy=policy, top_k=top_k)
+
+    async def _answer_events(
+        self,
+        question: str,
+        provider: Generator,
+        *,
+        budget: ContextBudget,
+        policy: ContentPolicy | None,
+        top_k: int,
+    ) -> AsyncGenerator[StreamEvent, None]:
+        self._check_open()
+        try:
+            result = await self.retrieve(question, top_k=top_k)
+        except (AccessDeniedError, ScopeChangedError):
+            context = pack_context(question, None, budget=budget, status="blocked")
+        except CatalogError:
+            context = pack_context(question, None, budget=budget, status="failed")
+        else:
+            context = pack_context(question, result, budget=budget)
+        async with GenerationStream(
+            context,
+            provider,
+            protected=self._protection is not None,
+            authorize=self._authorize_answer,
+            policy=policy,
+        ) as stream:
+            async for event in stream:
+                yield event
+
+    async def answer(
+        self,
+        question: str,
+        provider: Generator,
+        *,
+        budget: ContextBudget = _DEFAULT_CONTEXT,
+        policy: ContentPolicy | None = None,
+        top_k: int = 5,
+    ) -> Answer:
+        """Return the terminal answer after a bounded generation attempt."""
+        async with aclosing(
+            self.stream_answer(question, provider, budget=budget, policy=policy, top_k=top_k)
+        ) as events:
+            async for event in events:
+                if event.answer is not None:
+                    return event.answer
+        raise RuntimeError("Generation ended without a terminal result.")
+
     async def query(self, question: str) -> Never:
         """Generation is unavailable in this profile."""
         self._check_open()
@@ -574,6 +658,22 @@ class NexRAG:
     def clear_history(self, session_id: str, *, expected_version: int) -> Session:
         return self._call(
             lambda: self._client.clear_history(session_id, expected_version=expected_version)
+        )
+
+    def answer(
+        self,
+        question: str,
+        provider: Generator,
+        *,
+        budget: ContextBudget = _DEFAULT_CONTEXT,
+        policy: ContentPolicy | None = None,
+        top_k: int = 5,
+    ) -> Answer:
+        """Generate a bounded, cited answer from retrieved passages."""
+        return self._call(
+            lambda: self._client.answer(
+                question, provider, budget=budget, policy=policy, top_k=top_k
+            )
         )
 
     def query(self, question: str) -> Never:
