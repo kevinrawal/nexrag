@@ -8,7 +8,6 @@ import pytest
 from nexrag.v1 import AccessDeniedError, Evidence, RetrievalResult, ScopeChangedError
 from nexrag.v1.rerank import Disclosure, Payload, Score, rerank
 
-
 EVIDENCE = (
     Evidence("internal-A", "rev-A", "private label", "Paris [SECRET]", 0, 0.8),
     Evidence("internal-B", "rev-B", "another label", "Berlin trains", 0, 0.5),
