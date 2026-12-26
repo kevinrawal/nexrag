@@ -29,7 +29,7 @@ class _Parser(argparse.ArgumentParser):
 
 
 def _arguments(argv: Sequence[str] | None) -> argparse.Namespace:
-    parser = _Parser(prog="nexrag-v1", description="Inspect and search local public text.")
+    parser = _Parser(prog="nexrag", description="Inspect and search local public text.")
     commands = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (
         ("init", "Write a new local configuration without overwriting files."),

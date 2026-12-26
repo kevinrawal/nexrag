@@ -7,7 +7,22 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## [1.0.0rc1] · Internal candidate
+
+### Added
+
+- Sync and async engines for offline retrieval, durable SQLite revisions, structured ingestion and protected collections.
+- Exact lexical, dense and hybrid retrieval, explicit reranker disclosure, cited generation, runtime controls and evaluation.
+- Qualified local PostgreSQL, Qdrant and Redis profiles, versioned documentation and loopback Studio.
+- Installed-wheel checks across Linux, macOS and Windows, dependency audits and release artifact digests.
+
+### Changed
+
+- The redesigned clients now live at the top-level `nexrag` import. The `nexrag.v1` import path continues to work and the 0.5 facade is available under `nexrag.legacy`.
+- Migrate by reingesting source documents into a new catalog. See the [migration instructions](README.md#migrate-from-05).
+- ChromaDB and Pinecone install extras are outside the candidate's audited dependency scope.
+
+### Legacy maintenance carried forward
 
 ### Fixed
 
@@ -19,7 +34,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## Legacy changes since 0.5.0
 
 ### Added
 

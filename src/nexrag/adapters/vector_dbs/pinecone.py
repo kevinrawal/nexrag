@@ -19,7 +19,7 @@ Config (under vector_db.params):
 Note: Pinecone metadata is capped at ~40 KB per vector; chunk text is stored in
 metadata so very large chunks may exceed it. Use smaller chunks with Pinecone.
 
-Requires: pip install "nexrag[pinecone]"  (pinecone)
+This legacy adapter requires a host-managed pinecone installation.
 """
 
 from __future__ import annotations
@@ -342,7 +342,7 @@ class PineconeVectorDB(BaseVectorDB):
         except ImportError as e:
             raise VectorDBConnectionError(
                 "pinecone package is required for PineconeVectorDB. "
-                'Install it: pip install "nexrag[pinecone]" or pip install pinecone',
+                'The legacy adapter requires a separately managed pinecone installation.',
                 stage="pipeline",
                 component="PineconeVectorDB",
                 cause=e,

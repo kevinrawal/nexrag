@@ -43,6 +43,7 @@ dependencies = [
 ]
 
 [project.scripts]
+nexrag = "nexrag.v1.cli:main"
 nexrag-v1 = "nexrag.v1.cli:main"
 nexrag-studio = "nexrag.v1.studio:main"
 nexrag-eval = "nexrag.v1.eval_cli:main"
@@ -157,6 +158,9 @@ all-retrieval = [
 ]
 # Full bundle — dev/CI only; installs heavy deps (PyTorch via sentence-transformers)
 all = [
+    "nexrag[postgres]",
+    "nexrag[qdrant]",
+    "nexrag[redis]",
     "nexrag[all-providers]",
     "nexrag[all-loaders]",
     "nexrag[all-retrieval]",

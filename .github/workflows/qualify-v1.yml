@@ -115,5 +115,6 @@ jobs:
           fi
           uv pip install --python "$runtime" dist/*.whl pytest
           "$runtime" -m pytest -q -o addopts= --import-mode=importlib             tests/unit/test_v1_local.py tests/unit/test_v1_catalog.py tests/unit/test_v1_profiles.py
+          "$runtime" -I -c "from nexrag import NexRAG; engine = NexRAG(); engine.close()"
           "$runtime" examples/offline_retrieval.py
           "$runtime" examples/durable_retrieval.py
