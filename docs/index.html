@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="NexRAG v1 release candidate documentation and interactive examples.">
-  <title>NexRAG v1 release candidate</title>
+  <meta name="description" content="NexRAG v1.0.0 documentation and interactive examples.">
+  <title>NexRAG v1.0.0</title>
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="v1.css">
   <script src="v1.js" defer></script>
@@ -17,7 +17,7 @@
   </header>
   <main class="docs-shell">
     <div class="docs-intro">
-      <p class="docs-version">v1 release candidate</p>
+      <p class="docs-version">v1.0.0</p>
       <h1>Embed retrieval in your application</h1>
       <p>Start with local text search. Add SQLite when documents need to survive a restart, or configure host authorization for protected collections.</p>
     </div>
@@ -39,8 +39,8 @@
     </section>
     <section class="docs-panel">
       <h2>Local quickstart</h2>
-      <p>Use Python 3.12. The preview lives on GitHub while release qualification is in progress.</p>
-      <pre><code>uv pip install "nexrag @ git+https://github.com/kevinrawal/nexrag.git@release/v1-sdk-cutover"</code></pre>
+      <p>Use Python 3.12. Install the stable release from PyPI.</p>
+      <pre><code>pip install nexrag==1.0.0</code></pre>
       <pre><code>from nexrag import NexRAG
 
 with NexRAG() as engine:
@@ -50,7 +50,7 @@ with NexRAG() as engine:
     </section>
     <section class="docs-panel">
       <h2>Run Studio locally</h2>
-      <p>From the Studio candidate checkout, run <code>uv run nexrag-studio</code> and open the printed loopback URL. Studio handles one document per request and discards it after search.</p>
+      <p>After installation, run <code>nexrag-studio</code> and open the printed loopback URL. Studio handles one document per request and discards it after search.</p>
     </section>
     <section class="docs-panel">
       <h2>Integration guides</h2>

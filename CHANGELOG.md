@@ -7,7 +7,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [1.0.0rc1] · Internal candidate
+## [1.0.0]
 
 ### Added
 
@@ -20,7 +20,7 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The redesigned clients now live at the top-level `nexrag` import. The `nexrag.v1` import path continues to work and the 0.5 facade is available under `nexrag.legacy`.
 - Migrate by reingesting source documents into a new catalog. See the [migration instructions](README.md#migrate-from-05).
-- ChromaDB and Pinecone install extras are outside the candidate's audited dependency scope.
+- ChromaDB and Pinecone install extras are outside the v1 install extras.
 
 ### Legacy maintenance carried forward
 

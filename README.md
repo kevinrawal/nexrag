@@ -2,7 +2,7 @@
 
 NexRAG is an embeddable retrieval-augmented generation engine for Python 3.12 and later. It provides document ingestion, retrieval and cited generation with sync and async clients. Applications can use the engine offline, supply their own providers, or use the stages independently.
 
-This branch prepares an internal v1 release candidate. See the qualification record for verified profiles and pending release checks.
+Install the SDK with `pip install nexrag==1.0.0`.
 
 ## Quickstart
 

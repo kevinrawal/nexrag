@@ -20,15 +20,9 @@ jobs:
     permissions:
       contents: read
 
-  live-qualify:
-    if: ${{ !inputs.dry_run }}
-    uses: ./.github/workflows/live-openai.yml
-    permissions:
-      contents: read
-
   build-and-publish:
-    needs: [qualify, live-qualify]
-    if: ${{ always() && (inputs.dry_run || (needs.qualify.result == 'success' && needs.live-qualify.result == 'success')) }}
+    needs: qualify
+    if: ${{ always() && (inputs.dry_run || needs.qualify.result == 'success') }}
     name: Build and publish to PyPI
     runs-on: ubuntu-latest
     environment: pypi

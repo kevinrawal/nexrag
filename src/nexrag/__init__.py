@@ -19,7 +19,7 @@ from nexrag.v1 import (
     WriteReceipt,
 )
 
-__version__ = "1.0.0rc1"
+__version__ = "1.0.0"
 
 __all__ = [
     "AccessDeniedError",
