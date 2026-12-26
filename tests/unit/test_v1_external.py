@@ -1,6 +1,8 @@
 """Read-only host contracts and optional real Qdrant local-mode conformance."""
 
 import asyncio
+import os
+import re
 import threading
 from collections.abc import Iterator
 from dataclasses import replace
@@ -134,17 +136,27 @@ def test_async_cancellation_drains_borrowed_service() -> None:
     asyncio.run(run())
 
 
-@pytest.fixture
-def client() -> Iterator[Any]:
+@pytest.fixture(params=["local", "http"])
+def client(request: pytest.FixtureRequest) -> Iterator[Any]:
     qdrant = pytest.importorskip("qdrant_client")
     models = qdrant.models
-    host = qdrant.QdrantClient(":memory:")
+    if request.param == "http":
+        url = os.getenv("NEXRAG_TEST_QDRANT_URL")
+        if not url:
+            pytest.skip("Start the disposable Qdrant server to test HTTP transport.")
+        if re.fullmatch(r"http://127\.0\.0\.1:[0-9]+", url) is None:
+            pytest.fail("Use a loopback HTTP URL for the disposable server.")
+        host = qdrant.QdrantClient(url=url)
+    else:
+        host = qdrant.QdrantClient(":memory:")
+    created = False
     try:
         host.create_collection(
             "guide",
             vectors_config=models.VectorParams(size=2, distance=models.Distance.COSINE),
             metadata={"access": "public", "encoder_revision": "v1"},
         )
+        created = True
         host.upsert(
             "guide",
             points=[
@@ -171,18 +183,22 @@ def client() -> Iterator[Any]:
         )
         yield host
     finally:
-        host.close()
+        try:
+            if created:
+                host.delete_collection("guide")
+        finally:
+            host.close()
 
 
-def test_qdrant_local_mode_reads_current_rows(client: Any) -> None:
+def test_qdrant_reads_current_rows(client: Any) -> None:
     adapter = QdrantSearch(client, "guide", lambda query: [1.0, 0.0], 2, "v1")
     reader = ExternalSearch(adapter, access="public")
     first = reader.retrieve("city", top_k=1)
     assert first.evidence == (Evidence("guide", "r1", "book", "Paris", 0, 1.0, 1, 0, 5),)
     assert asyncio.run(reader.aretrieve("city")).evidence[1].text == "Berlin"
-    client.delete("guide", points_selector=[0])
+    client.delete("guide", points_selector=[0], wait=True)
     assert reader.retrieve("city").evidence[0].text == "Berlin"
-    client.delete("guide", points_selector=[1])
+    client.delete("guide", points_selector=[1], wait=True)
     assert reader.retrieve("city").status == "insufficient_evidence"
     assert client.count("guide").count == 0
 
@@ -220,7 +236,7 @@ def test_qdrant_rechecks_membership_and_rejects_missing_rows(
 
     def interrupted(**kwargs: object) -> object:
         results = original(**kwargs)
-        client.delete("guide", points_selector=[0])
+        client.delete("guide", points_selector=[0], wait=True)
         return results
 
     monkeypatch.setattr(client, "query_points", interrupted)
