@@ -14,6 +14,9 @@ from .state import ScopeChangedError
 
 type Strategy = Literal["lexical", "dense", "hybrid"]
 type Identity = tuple[str, str, int]
+# The host returns approved text for this encoder or refuses the operation.
+# Evidence is absent when the input is the search query.
+type EmbeddingPolicy = Callable[[str, Evidence | None], str]
 
 
 class Encoder(Protocol):

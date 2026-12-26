@@ -34,8 +34,17 @@ from .contracts import (
     RevisionConflictError,
     WriteReceipt,
 )
-from .hybrid import Candidate, Encoder, RankedResult, Snapshot, Strategy, rank_snapshot
+from .hybrid import (
+    Candidate,
+    EmbeddingPolicy,
+    Encoder,
+    RankedResult,
+    Snapshot,
+    Strategy,
+    rank_snapshot,
+)
 from .sources import Chunk
+from .state import ScopeChangedError
 
 _APP_ID = 0x4E585247  # NXRG
 _VERSION = 2
@@ -388,13 +397,13 @@ class Catalog:
         *,
         strategy: Strategy,
         encoder: Encoder | None,
+        embedding_policy: EmbeddingPolicy | None,
         document_ids: frozenset[str] | None,
         source: str | None,
         top_k: int,
     ) -> RankedResult:
-        """Rank an exact snapshot of a small public catalog."""
-        if self.binding is not None:
-            raise CapabilityError("The exact managed profile requires public storage.")
+        """Rank an exact snapshot after narrowing it to the selected authority."""
+        binding = self.binding
         _require_text(query, "query", _MAX_QUERY_CHARS)
         if type(top_k) is not int or not 1 <= top_k <= 100:
             raise ValueError("top_k must be between 1 and 100.")
@@ -403,18 +412,32 @@ class Catalog:
         if strategy != "lexical" and (encoder is None or not encoder.revision):
             raise ValueError("Supply a versioned encoder for dense ranking.")
 
+        initial, grant = binding.snapshot(self) if binding is not None else (None, None)
+        allowed = grant.documents if grant is not None else None
+        if binding is not None and strategy != "lexical" and embedding_policy is None:
+            raise CapabilityError("Protected encoding requires an explicit disclosure policy.")
         with self._transaction() as db:
             epoch = str(db.execute("SELECT epoch FROM meta").fetchone()[0])
             db.create_function(
-                "selected_id", 1, lambda item: document_ids is None or item in document_ids
+                "selected_id",
+                1,
+                lambda item: (
+                    (document_ids is None or item in document_ids)
+                    and (allowed is None or item in allowed)
+                ),
             )
+            owner_clause = ""
+            params: tuple[str | None, ...] = (source, source)
+            if binding is not None:
+                owner_clause = "AND EXISTS (SELECT 1 FROM owners o WHERE o.document_id=h.document_id AND o.namespace=?)"
+                params += (binding.namespace,)
             records = db.execute(
-                """SELECT h.document_id,h.revision,h.source,p.body,p.position,
+                f"""SELECT h.document_id,h.revision,h.source,p.body,p.position,
                           p.page,p.start_offset,p.end_offset
                    FROM heads h JOIN passages p ON p.content_id=h.content_id
                    WHERE selected_id(h.document_id) AND (? IS NULL OR h.source=?)
-                   LIMIT 1001""",
-                (source, source),
+                   {owner_clause} LIMIT 1001""",
+                params,
             )
             rows: list[
                 tuple[str, str, str | None, str, int, int | None, int | None, int | None]
@@ -427,25 +450,60 @@ class Catalog:
                 rows.append(row)
 
         def current_version() -> str:
+            if binding is not None:
+                if binding.snapshot(self)[0] != initial:
+                    raise ScopeChangedError("The permitted search snapshot changed.")
+                return epoch
             with self._transaction() as db:
                 return str(db.execute("SELECT epoch FROM meta").fetchone()[0])
 
         active_encoder = encoder if strategy != "lexical" else None
-        candidates = tuple(
-            Candidate(
-                Evidence(doc, rev, label, body, ordinal, 0.0, page, start, end),
-                tuple(active_encoder.encode(body)) if active_encoder else None,
-            )
-            for doc, rev, label, body, ordinal, page, start, end in rows
-        )
-        version = active_encoder.revision if active_encoder else None
+        encoder_revision = active_encoder.revision if active_encoder else None
+
+        def encode(text: str, item: Evidence | None = None) -> tuple[float, ...] | None:
+            if active_encoder is None:
+                return None
+            if active_encoder.revision != encoder_revision:
+                raise ScopeChangedError("The configured encoder changed.")
+            doc = item.document_id if item is not None else None
+            if binding is not None:
+                binding.authorize("embed", doc)
+            if embedding_policy is not None:
+                try:
+                    approved_text = embedding_policy(text, item)
+                except Exception:
+                    approved_text = None
+                if (
+                    type(approved_text) is not str
+                    or not approved_text.strip()
+                    or len(approved_text) > _MAX_DOCUMENT_CHARS
+                ):
+                    raise AccessDeniedError()
+                text = approved_text
+            if binding is not None or embedding_policy is not None:
+                current_version()
+            if binding is not None:
+                binding.authorize("embed", doc)
+            return active_encoder.encode(text)
+
+        candidates = []
+        for doc, rev, label, body, ordinal, page, start, end in rows:
+            evidence = Evidence(doc, rev, label, body, ordinal, 0.0, page, start, end)
+            candidates.append(Candidate(evidence, encode(body, evidence)))
+        if not candidates:
+            if binding is not None or embedding_policy is not None:
+                current_version()
+            return RankedResult(RetrievalResult((), uuid4().hex), (), top_k)
+        query_vector = encode(query)
+        if active_encoder is not None and active_encoder.revision != encoder_revision:
+            raise ScopeChangedError("The configured encoder changed.")
         return rank_snapshot(
-            Snapshot(epoch, candidates, version),
+            Snapshot(epoch, tuple(candidates), encoder_revision),
             query,
             current_version=current_version,
             strategy=strategy,
-            query_vector=tuple(active_encoder.encode(query)) if active_encoder else None,
-            encoder=version,
+            query_vector=query_vector,
+            encoder=encoder_revision,
             top_k=top_k,
         )
 
