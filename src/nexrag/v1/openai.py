@@ -106,7 +106,7 @@ class OpenAIChatGenerator:
             claims = parsed["claims"]
             if type(claims) is not list or not 1 <= len(claims) <= 100:
                 raise ValueError
-            deltas = []
+            deltas: list[Delta] = []
             size = 0
             for claim in claims:
                 if type(claim) is not dict or set(claim) != {"text", "citations"}:
