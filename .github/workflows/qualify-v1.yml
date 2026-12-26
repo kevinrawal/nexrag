@@ -98,7 +98,7 @@ jobs:
       - name: Test installed wheel
         shell: bash
         run: |
-          uv build --wheel --out-dir dist
+          uv build --force-pep517 --wheel --out-dir dist
           uv venv --python "${{ matrix.python }}" .wheel-test
           if [[ "$RUNNER_OS" == "Windows" ]]; then
             runtime=.wheel-test/Scripts/python.exe
