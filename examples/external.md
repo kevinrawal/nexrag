@@ -4,7 +4,7 @@ Use `ExternalSearch` when the application already owns a service that returns pu
 
 ## Local Qdrant walkthrough
 
-Install the `qdrant` extra. Run this example from an environment with the SDK and `qdrant-client` 1.21.0. Everything stays in memory. The application loads one fixture and closes its client. NexRAG only reads.
+Install the SDK and its supported client with `pip install "nexrag[qdrant]==1.0.0"`. Everything stays in memory. The application loads one fixture and closes its client. NexRAG only reads.
 
 ```python
 from qdrant_client import QdrantClient, models
@@ -70,7 +70,7 @@ No evidence or answer cache is enabled. Each search receives a fresh trace ID. P
 
 ## Verification limits
 
-Run `uv run --extra dev --extra qdrant pytest tests/unit/test_v1_external.py`. The fixture exercises local in-memory mode on Linux x86-64, Python 3.12.14 and qdrant-client 1.21.0. It includes a real deletion between search and readback, malformed membership IDs, a changed revision, an encoder mismatch and async use. The service contract tests cover cancellation, saturation and refusal of writes. Replicated reads, distributed readiness, protected Qdrant access and live embedding providers remain unqualified.
+Run `uv run --extra dev --extra qdrant pytest tests/unit/test_v1_external.py`. The fixture exercises local in-memory mode with the 1.18.x client. It includes a real deletion between search and readback, malformed membership IDs, a changed revision, an encoder mismatch and async use. The service contract tests cover cancellation, saturation and refusal of writes. Replicated reads, distributed readiness, protected Qdrant access and live embedding providers remain unqualified.
 
 ## Verify Qdrant over HTTP
 

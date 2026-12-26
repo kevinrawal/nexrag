@@ -2,7 +2,7 @@
 
 [Product direction](engineering/product-direction.md) · [Approved architecture](engineering/architecture/README.md) · [Acceptance tests](engineering/architecture/verification.md) · [GitHub milestones](https://github.com/kevinrawal/nexrag/milestones)
 
-**First objective** — Search, revise and remove a document offline from the same installed package. The preview imports from `nexrag.v1` during the transition. Keep 0.5 callers on their existing import path until an explicit cutover with migration notes. Reserve `nexrag` as the stable v1 public surface.
+**Release status** — [1.0.0 is published](https://github.com/kevinrawal/nexrag/releases/tag/v1.0.0). Import `NexRAG` and `AsyncNexRAG` from `nexrag`. The milestones below record the original delivery plan and acceptance criteria. See the [developer guide](https://nexrag-docs.vercel.app/v1.html) for shipped capabilities and [After stable](#after-stable) for future directions.
 
 ## Delivery sequence
 

@@ -1,4 +1,4 @@
-"""Sprint 1 demo. Run with the preview wheel installed. No external services."""
+"""Run with NexRAG 1.0.0 installed. No external services."""
 
 from nexrag.v1 import NexRAG, RevisionConflictError
 

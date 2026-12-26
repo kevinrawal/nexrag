@@ -5,7 +5,7 @@ build-backend = "uv_build"
 [project]
 name = "nexrag"
 version = "1.0.0"
-description = "Framework-agnostic RAG pipeline SDK. Plug in any component, swap any stage, configure everything in YAML"
+description = "Embeddable RAG engine for Python. Ingest documents, retrieve evidence and generate cited answers with your own providers."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [
