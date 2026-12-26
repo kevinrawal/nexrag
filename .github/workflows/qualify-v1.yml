@@ -30,11 +30,10 @@ jobs:
           uv sync --locked --extra dev
           uv run --locked --extra dev ruff check src tests
           uv run --locked --extra dev mypy src/nexrag
-      - name: Audit locked preview profiles
+      - name: Audit locked release dependencies
         run: |
-          uv export --locked --no-dev --no-hashes --no-emit-project \
-            --extra openai --extra postgres --extra qdrant --extra pdf --extra tiktoken \
-            --output-file audit-requirements.txt
+          uv export --locked --all-extras --no-dev --no-hashes --no-emit-project \
+            --output-file audit-requirements.txt >/dev/null
           uvx pip-audit==2.10.1 --no-deps --disable-pip -r audit-requirements.txt \
             --format json --output dependency-audit.json
       - name: Wait for Qdrant
@@ -47,8 +46,9 @@ jobs:
       - name: Run repository qualification suite
         run: >-
           uv run --locked --extra dev --extra postgres --extra qdrant
-          --extra openai --extra gemini --extra groq --extra chromadb --extra bm25 --extra tiktoken --extra pdf
+          --extra openai --extra gemini --extra groq --extra bm25 --extra tiktoken --extra pdf
           --with pgserver==0.1.4
+          --with chromadb==1.5.9
           --with "docling-slim[format-markdown]==2.159.2"
           pytest -q -o addopts= --cov=nexrag.v1 --cov-fail-under=90
           --junitxml=qualification.xml
