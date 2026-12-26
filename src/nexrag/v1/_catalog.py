@@ -453,9 +453,12 @@ class Catalog:
             if binding is not None:
                 if binding.snapshot(self)[0] != initial:
                     raise ScopeChangedError("The permitted search snapshot changed.")
-                return epoch
-            with self._transaction() as db:
-                return str(db.execute("SELECT epoch FROM meta").fetchone()[0])
+            else:
+                with self._transaction() as db:
+                    live_epoch = str(db.execute("SELECT epoch FROM meta").fetchone()[0])
+                if live_epoch != epoch:
+                    raise ScopeChangedError("The public search snapshot changed.")
+            return epoch
 
         active_encoder = encoder if strategy != "lexical" else None
         encoder_revision = active_encoder.revision if active_encoder else None
@@ -491,8 +494,7 @@ class Catalog:
             evidence = Evidence(doc, rev, label, body, ordinal, 0.0, page, start, end)
             candidates.append(Candidate(evidence, encode(body, evidence)))
         if not candidates:
-            if binding is not None or embedding_policy is not None:
-                current_version()
+            current_version()
             return RankedResult(RetrievalResult((), uuid4().hex), (), top_k)
         query_vector = encode(query)
         if active_encoder is not None and active_encoder.revision != encoder_revision:
