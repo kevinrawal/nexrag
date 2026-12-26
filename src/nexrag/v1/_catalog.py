@@ -416,7 +416,9 @@ class Catalog:
                    LIMIT 1001""",
                 (source, source),
             )
-            rows = []
+            rows: list[
+                tuple[str, str, str | None, str, int, int | None, int | None, int | None]
+            ] = []
             total_chars = 0
             for row in records:
                 total_chars += len(row[3])
