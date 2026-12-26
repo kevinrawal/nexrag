@@ -1,0 +1,38 @@
+name: Qualify live OpenAI adapter
+
+on:
+  workflow_dispatch:
+    inputs:
+      generation_model:
+        description: OpenAI model that supports structured Chat Completions
+        required: true
+        default: gpt-4.1-mini
+        type: string
+      embedding_model:
+        description: OpenAI embedding model
+        required: true
+        default: text-embedding-3-small
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: provider-qualification
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install selected provider profile
+        run: uv sync --locked --extra openai
+      - name: Exercise the live provider with public fixtures
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          NEXRAG_GENERATION_MODEL: ${{ inputs.generation_model }}
+          NEXRAG_EMBEDDING_MODEL: ${{ inputs.embedding_model }}
+        run: uv run --locked --extra openai python engineering/qualification/live_openai.py
