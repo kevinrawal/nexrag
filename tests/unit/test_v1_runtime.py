@@ -129,3 +129,38 @@ def test_async_sdk_generation_uses_host_runtime_and_stream_deadline() -> None:
         assert [event.status for event in events] == ["ok", "limited"]
 
     asyncio.run(run())
+
+
+def test_opt_in_fallback_and_shared_admission_are_observable() -> None:
+    async def run() -> None:
+        events = []
+
+        async def observe(event: OperationEvent) -> None:
+            events.append(event)
+
+        class Quota:
+            async def reserve(self, scope: str) -> bool:
+                if scope == "unavailable":
+                    raise OSError("provider unavailable")
+                return scope == "allowed"
+
+        async def unavailable() -> int:
+            raise TransientProviderError("offline")
+
+        async def other_route() -> int:
+            return 7
+
+        runtime = Runtime(RuntimeLimits(retry_reads=0), observe, shared_quota=Quota())
+        assert (
+            await runtime.run("allowed", unavailable, replay_safe=True, fallback=other_route) == 7
+        )
+        with pytest.raises(ValueError):
+            await runtime.run("allowed", unavailable, fallback=other_route)
+        for scope in ("denied", "unavailable"):
+            with pytest.raises(AdmissionError):
+                await runtime.run(scope, other_route)
+        await runtime.aclose()
+        assert events[0].used_fallback and events[0].attempts == 2
+        assert [event.status for event in events] == ["ok", "limited", "limited"]
+
+    asyncio.run(run())
