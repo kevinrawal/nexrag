@@ -19,8 +19,6 @@ jobs:
         image: qdrant/qdrant:v1.18.1
         ports:
           - 6333/tcp
-    env:
-      NEXRAG_TEST_QDRANT_URL: http://127.0.0.1:${{ job.services.qdrant.ports[6333] }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v3
@@ -33,7 +31,12 @@ jobs:
           uv run --locked --extra dev ruff check src tests
           uv run --locked --extra dev mypy src/nexrag
       - name: Wait for Qdrant
-        run: curl --fail --silent --show-error --retry 10 --retry-connrefused "$NEXRAG_TEST_QDRANT_URL/readyz"
+        env:
+          QDRANT_PORT: ${{ job.services.qdrant.ports[6333] }}
+        run: |
+          endpoint="http://127.0.0.1:$QDRANT_PORT"
+          curl --fail --silent --show-error --retry 10 --retry-connrefused "$endpoint/readyz"
+          echo "NEXRAG_TEST_QDRANT_URL=$endpoint" >> "$GITHUB_ENV"
       - name: Run repository qualification suite
         run: >-
           uv run --locked --extra dev --extra postgres --extra qdrant
