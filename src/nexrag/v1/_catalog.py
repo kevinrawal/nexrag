@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Literal
 from uuid import uuid4
 
+from ._exact_search import ExactSnapshot, search_exact
 from ._local import (
     _MAX_DOCUMENT_CHARS,
     _MAX_QUERY_CHARS,
@@ -22,6 +23,7 @@ from ._local import (
     _terms,
 )
 from ._protection import Binding
+from ._vector_reuse import CatalogVersion
 from .access import AccessDeniedError, Grant
 from .contracts import (
     CapabilityError,
@@ -34,17 +36,8 @@ from .contracts import (
     RevisionConflictError,
     WriteReceipt,
 )
-from .hybrid import (
-    Candidate,
-    EmbeddingPolicy,
-    Encoder,
-    RankedResult,
-    Snapshot,
-    Strategy,
-    rank_snapshot,
-)
+from .hybrid import EmbeddingPolicy, Encoder, RankedResult, Strategy
 from .sources import Chunk
-from .state import ScopeChangedError
 
 _APP_ID = 0x4E585247  # NXRG
 _VERSION = 2
@@ -402,22 +395,40 @@ class Catalog:
         source: str | None,
         top_k: int,
     ) -> RankedResult:
-        """Rank an exact snapshot after narrowing it to the selected authority."""
         binding = self.binding
-        _require_text(query, "query", _MAX_QUERY_CHARS)
-        if type(top_k) is not int or not 1 <= top_k <= 100:
-            raise ValueError("top_k must be between 1 and 100.")
-        if strategy not in ("lexical", "dense", "hybrid"):
-            raise ValueError("Choose a known ranking strategy.")
-        if strategy != "lexical" and (encoder is None or not encoder.revision):
-            raise ValueError("Supply a versioned encoder for dense ranking.")
+        return search_exact(
+            query,
+            strategy=strategy,
+            encoder=encoder,
+            embedding_policy=embedding_policy,
+            document_ids=document_ids,
+            source=source,
+            top_k=top_k,
+            load_snapshot=self._exact_snapshot,
+            current_catalog_version=self._current_exact_version,
+            scope_snapshot=(lambda: binding.snapshot(self)) if binding is not None else None,
+            authorize_embedding=(
+                (lambda doc: binding.authorize("embed", doc)) if binding is not None else None
+            ),
+        )
 
-        initial, grant = binding.snapshot(self) if binding is not None else (None, None)
-        allowed = grant.documents if grant is not None else None
-        if binding is not None and strategy != "lexical" and embedding_policy is None:
-            raise CapabilityError("Protected encoding requires an explicit disclosure policy.")
+    def _exact_version(self, db: sqlite3.Connection) -> CatalogVersion:
+        epoch = db.execute("SELECT epoch FROM meta").fetchone()[0]
+        return CatalogVersion(self._incarnation, epoch)
+
+    def _current_exact_version(self) -> CatalogVersion:
         with self._transaction() as db:
-            epoch = str(db.execute("SELECT epoch FROM meta").fetchone()[0])
+            return self._exact_version(db)
+
+    def _exact_snapshot(
+        self,
+        document_ids: frozenset[str] | None,
+        allowed: frozenset[str] | None,
+        source: str | None,
+    ) -> ExactSnapshot:
+        binding = self.binding
+        with self._transaction() as db:
+            version = self._exact_version(db)
             db.create_function(
                 "selected_id",
                 1,
@@ -439,75 +450,14 @@ class Catalog:
                    {owner_clause} LIMIT 1001""",
                 params,
             )
-            rows: list[
-                tuple[str, str, str | None, str, int, int | None, int | None, int | None]
-            ] = []
+            evidence: list[Evidence] = []
             total_chars = 0
-            for row in records:
-                total_chars += len(row[3])
-                if len(rows) == 1000 or total_chars > 1_048_576:
+            for doc, rev, label, body, ordinal, page, start, end in records:
+                total_chars += len(body)
+                if len(evidence) == 1000 or total_chars > 1_048_576:
                     raise CapacityError("The selected corpus exceeds the exact search budget.")
-                rows.append(row)
-
-        def current_version() -> str:
-            if binding is not None:
-                if binding.snapshot(self)[0] != initial:
-                    raise ScopeChangedError("The permitted search snapshot changed.")
-            else:
-                with self._transaction() as db:
-                    live_epoch = str(db.execute("SELECT epoch FROM meta").fetchone()[0])
-                if live_epoch != epoch:
-                    raise ScopeChangedError("The public search snapshot changed.")
-            return epoch
-
-        active_encoder = encoder if strategy != "lexical" else None
-        encoder_revision = active_encoder.revision if active_encoder else None
-
-        def encode(text: str, item: Evidence | None = None) -> tuple[float, ...] | None:
-            if active_encoder is None:
-                return None
-            if active_encoder.revision != encoder_revision:
-                raise ScopeChangedError("The configured encoder changed.")
-            doc = item.document_id if item is not None else None
-            if binding is not None:
-                binding.authorize("embed", doc)
-            if embedding_policy is not None:
-                try:
-                    approved_text = embedding_policy(text, item)
-                except Exception:
-                    approved_text = None
-                if (
-                    type(approved_text) is not str
-                    or not approved_text.strip()
-                    or len(approved_text) > _MAX_DOCUMENT_CHARS
-                ):
-                    raise AccessDeniedError()
-                text = approved_text
-            if binding is not None or embedding_policy is not None:
-                current_version()
-            if binding is not None:
-                binding.authorize("embed", doc)
-            return active_encoder.encode(text)
-
-        candidates = []
-        for doc, rev, label, body, ordinal, page, start, end in rows:
-            evidence = Evidence(doc, rev, label, body, ordinal, 0.0, page, start, end)
-            candidates.append(Candidate(evidence, encode(body, evidence)))
-        if not candidates:
-            current_version()
-            return RankedResult(RetrievalResult((), uuid4().hex), (), top_k)
-        query_vector = encode(query)
-        if active_encoder is not None and active_encoder.revision != encoder_revision:
-            raise ScopeChangedError("The configured encoder changed.")
-        return rank_snapshot(
-            Snapshot(epoch, tuple(candidates), encoder_revision),
-            query,
-            current_version=current_version,
-            strategy=strategy,
-            query_vector=query_vector,
-            encoder=encoder_revision,
-            top_k=top_k,
-        )
+                evidence.append(Evidence(doc, rev, label, body, ordinal, 0.0, page, start, end))
+        return ExactSnapshot(version, tuple(evidence))
 
     def retrieve(self, query: str, *, top_k: int = 5) -> RetrievalResult:
         """Match literal terms with OR. Higher scores are better (negated FTS5 BM25)."""
