@@ -1,6 +1,6 @@
 # NexRAG product direction and engineering handover
 
-**Current checkpoint** — The [architecture](architecture/README.md), [roadmap](../ROADMAP.md) and [offline SDK](../examples/offline_retrieval.md) were approved and merged through 57a614b. Follow [S02](https://github.com/kevinrawal/nexrag/issues/67) and the [durability demo](../examples/durable_retrieval.md) for the file-backed profile. See open roadmap tickets and linked pull requests for the latest checks.
+**Current checkpoint** — [NexRAG 1.0.0](https://github.com/kevinrawal/nexrag/releases/tag/v1.0.0) ships the embeddable Python engine. Start with the [developer guide](https://nexrag-docs.vercel.app/v1.html). The decisions below describe the product direction. For current provider boundaries, see the [integration examples](../examples/).
 
 ## Product promise
 

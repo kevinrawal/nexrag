@@ -31,7 +31,7 @@ Choose a unique, non-secret key of 1–128 nonblank characters per intended chan
 | After commit, before response | Both see Berlin | Retry returns the original receipt |
 | Delete, then replay original create | No resurrection | No evidence |
 
-One SQLite transaction serializes revision checks, passage changes, live FTS5 membership, head, publication epoch and receipt. Readers take a fresh snapshot per call. Blank lines separate passages. Positions start at zero and repeat text is retained at each position. A source-only update reuses the passage set. Search uses OR across literal terms with negated BM25 scores. File-backed scores are specific to that corpus. The ephemeral preview has different ranking and treats the entire text as one passage.
+One SQLite transaction serializes revision checks, passage changes, live FTS5 membership, head, publication epoch and receipt. Readers take a fresh snapshot per call. Blank lines separate passages. Positions start at zero and repeat text is retained at each position. A source-only update reuses the passage set. Search uses OR across literal terms with negated BM25 scores. File-backed scores are specific to that corpus. The in-memory engine has different ranking and treats the entire text as one passage.
 
 ## Operating limits
 

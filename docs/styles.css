@@ -272,3 +272,14 @@ code:not(pre code) {
 html, body { transition: background 0.2s, color 0.15s; }
 pre.code-block, pre.doc-code, .card, .install-strip,
 .code-window, .docs-sidebar, .badge { transition: background 0.2s, border-color 0.15s; }
+
+.archive-banner {
+  text-align:center; background:#342e79; color:white;
+  padding:9px 12px; font-size:14px; text-decoration:underline;
+}
+.docs-main, .story-content, .arch-page { min-width:0; max-width:100%; overflow-wrap:anywhere }
+@media(max-width:760px) {
+  .footer-links, .footer-inner { flex-wrap:wrap }
+  .arch-page { width:100% }
+  .docs-main table { display:block; overflow-x:auto }
+}

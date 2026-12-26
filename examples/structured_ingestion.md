@@ -1,6 +1,6 @@
 # Ingest explicit sources with provenance
 
-Run the following in an empty directory with the preview wheel installed.
+Run the following in an empty directory with NexRAG 1.0.0 installed.
 
 ```sh
 nexrag-v1 init

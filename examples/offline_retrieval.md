@@ -2,7 +2,7 @@
 
 [Ticket #66](https://github.com/kevinrawal/nexrag/issues/66) · [Demo script](offline_retrieval.py) · [Public contract tests](../tests/unit/test_v1_local.py)
 
-This is a development preview in `nexrag.v1`. The top-level `nexrag.NexRAG` import still selects the 0.5 implementation. Use the source branch or a local wheel built from this PR. The released 0.5.0 package does not include the preview.
+Install `nexrag==1.0.0` to use `from nexrag import NexRAG`. The versioned `nexrag.v1` import used in the demo points to the same engine.
 
 ## Run the demo
 
@@ -48,8 +48,4 @@ One engine owns one ephemeral index. Closing discards its contents. Reuse a clie
 - Search uses Unicode word tokens after case folding. The score is the fraction of distinct query terms present. Only positive matches appear. Insertion order breaks ties. Search scans the collection. Punctuation-only input yields no evidence. This version performs no stemming, semantic matching, normalization of combining characters or language-specific segmentation.
 - Each successful operation gets a trace ID. Evidence is a snapshot. Later edits do not change results already returned. Use the active revision from a successful write to condition edits or deletion. A stale revision raises `RevisionConflictError`. A missing document raises `DocumentNotFoundError`. An invalid replacement leaves the prior version available.
 - The public profile accepts up to 1,000 documents, 65,536 code points per document and 1,048,576 text code points total. Source labels are limited to 1,024, queries to 4,096 and identifiers to 128. The default top five can be changed to 1–100. These limits bound input sizes. They do not guarantee memory usage or response time.
-- Use only public test data. There is no durable recovery, tenant policy, cross-worker state, model generation or telemetry export yet. Calling `query()` raises `CapabilityError`. A local result is evidence for the caller to use directly.
-
-## Review evidence
-
-The expanded suite passed 653 tests on CPython 3.12.14 with provider extras, local Chroma and cached tokenizer data. The 22 new cases in a focused run covered 263 of 271 statements under `src/nexrag/v1`. These figures apply to this development snapshot. The local wheel installed with only its base dependencies in a fresh environment. Independent review identified fairness and validation issues. A cooperative checkpoint now precedes each asynchronous admission and lengths are checked before whitespace scans. No live provider qualification is implied.
+- Use the default public profile for non-sensitive data. For persistent storage, see [SQLite](durable_retrieval.md). For tenant data, bind an [access policy](access_policy.md). Pass evidence directly to your application or use a [generator](generation.md) for a cited answer.
