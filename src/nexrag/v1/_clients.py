@@ -19,6 +19,7 @@ from nexrag.exceptions import NexRAGError
 from ._catalog import Catalog
 from ._local import _MAX_DOCUMENT_CHARS, LocalEngine, _require_text
 from ._protection import Binding
+from ._vector_reuse import SQLiteVectorProfile
 from .access import AccessDeniedError, Action, Policy, Scope
 from .contracts import (
     CapabilityError,
@@ -98,8 +99,11 @@ class AsyncNexRAG:
         dedicated: bool = False,
         cache: EvidenceCache | None = None,
         sessions: SessionStore | None = None,
+        vector_profile: SQLiteVectorProfile | None = None,
     ) -> None:
         self._pid = os.getpid()
+        if vector_profile is not None and (database is None or str(database) == ":memory:"):
+            raise CapabilityError("Vector reuse requires a public SQLite file.")
         if database is not None and str(database) in ("", ":memory:"):
             raise ValueError("database must be a local filename.")
         self._protection: Binding | None = None
@@ -112,7 +116,10 @@ class AsyncNexRAG:
         ):
             if database is None or type(scope) is not Scope or policy is None:
                 raise CapabilityError("Protected use requires a database, scope and policy.")
+            if vector_profile is not None:
+                raise CapabilityError("Vector reuse requires a public SQLite file.")
             self._protection = Binding(scope, policy, dedicated, cache, sessions)
+        self._vector_profile = vector_profile
         self._limits = limits
         self._database = None if database is None else Path(database).absolute()
         self._binding = threading.Lock()
@@ -157,7 +164,11 @@ class AsyncNexRAG:
                     LocalEngine()
                     if self._database is None
                     else await _worker(
-                        Catalog, self._database, create=create, binding=self._protection
+                        Catalog,
+                        self._database,
+                        create=create,
+                        binding=self._protection,
+                        vector_profile=self._vector_profile,
                     )
                 )
             yield self._engine
@@ -331,6 +342,15 @@ class AsyncNexRAG:
                 top_k=top_k,
             )
 
+    async def purge_vectors(self) -> int:
+        """Delete all stored vectors across profiles in this catalog."""
+        self._check_open()
+        if self._vector_profile is None:
+            raise CapabilityError("Purging vectors requires an explicit vector profile.")
+        async with self._use("retrieve") as engine:
+            assert isinstance(engine, Catalog)
+            return await _worker(engine.purge_vectors)
+
     async def retrieve(self, query: str, *, top_k: int = 5) -> RetrievalResult:
         """Return lexical evidence without calling a model."""
         async with self._use("retrieve") as engine:
@@ -498,6 +518,7 @@ class NexRAG:
         dedicated: bool = False,
         cache: EvidenceCache | None = None,
         sessions: SessionStore | None = None,
+        vector_profile: SQLiteVectorProfile | None = None,
     ) -> None:
         self._pid = os.getpid()
         self._serial = threading.Lock()
@@ -510,6 +531,7 @@ class NexRAG:
             dedicated=dedicated,
             cache=cache,
             sessions=sessions,
+            vector_profile=vector_profile,
         )
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -662,6 +684,10 @@ class NexRAG:
                 top_k=top_k,
             )
         )
+
+    def purge_vectors(self) -> int:
+        """Delete all stored vectors across profiles in this catalog."""
+        return self._call(self._client.purge_vectors)
 
     def retrieve(self, query: str, *, top_k: int = 5) -> RetrievalResult:
         """Return lexical evidence without calling a model."""

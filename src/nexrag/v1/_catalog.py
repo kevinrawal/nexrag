@@ -23,7 +23,8 @@ from ._local import (
     _terms,
 )
 from ._protection import Binding
-from ._vector_reuse import CatalogVersion
+from ._sqlite_vectors import SQLiteVectorStore
+from ._vector_reuse import CatalogVersion, SQLiteVectorProfile
 from .access import AccessDeniedError, Grant
 from .contracts import (
     CapabilityError,
@@ -249,10 +250,18 @@ def _publish(
 class Catalog:
     """Synchronous, single-host FTS5 catalog. Durable operation keys never expire."""
 
-    def __init__(self, path: Path, *, create: bool = False, binding: Binding | None = None) -> None:
+    def __init__(
+        self,
+        path: Path,
+        *,
+        create: bool = False,
+        binding: Binding | None = None,
+        vector_profile: SQLiteVectorProfile | None = None,
+    ) -> None:
         path = path.resolve()
         self._uri = path.as_uri() + "?mode=rw"
         self.binding = binding
+        self._vector_profile = vector_profile
         self._incarnation = _open(path, create=create, binding=binding)
 
     @contextmanager
@@ -396,6 +405,15 @@ class Catalog:
         top_k: int,
     ) -> RankedResult:
         binding = self.binding
+        profile = self._vector_profile
+        reuse = None
+        if (
+            profile is not None
+            and binding is None
+            and strategy in ("dense", "hybrid")
+            and embedding_policy is None
+        ):
+            reuse = (profile, self._vector_store())
         return search_exact(
             query,
             strategy=strategy,
@@ -406,11 +424,18 @@ class Catalog:
             top_k=top_k,
             load_snapshot=self._exact_snapshot,
             current_catalog_version=self._current_exact_version,
+            reuse=reuse,
             scope_snapshot=(lambda: binding.snapshot(self)) if binding is not None else None,
             authorize_embedding=(
                 (lambda doc: binding.authorize("embed", doc)) if binding is not None else None
             ),
         )
+
+    def _vector_store(self) -> SQLiteVectorStore:
+        return SQLiteVectorStore(lambda write: self._transaction(write=write))
+
+    def purge_vectors(self) -> int:
+        return self._vector_store().purge(self._incarnation)
 
     def _exact_version(self, db: sqlite3.Connection) -> CatalogVersion:
         epoch = db.execute("SELECT epoch FROM meta").fetchone()[0]

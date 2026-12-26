@@ -5,7 +5,14 @@ from dataclasses import dataclass
 from uuid import uuid4
 
 from ._local import _MAX_DOCUMENT_CHARS, _MAX_QUERY_CHARS, _require_text
-from ._vector_reuse import CatalogVersion
+from ._vector_reuse import (
+    CatalogVersion,
+    SQLiteVectorProfile,
+    Vector,
+    VectorKey,
+    VectorStore,
+    validate_vector,
+)
 from .access import AccessDeniedError, Grant
 from .contracts import CapabilityError, Evidence, RetrievalResult
 from .hybrid import (
@@ -39,6 +46,7 @@ def search_exact(
         [frozenset[str] | None, frozenset[str] | None, str | None], ExactSnapshot
     ],
     current_catalog_version: Callable[[], CatalogVersion],
+    reuse: tuple[SQLiteVectorProfile, VectorStore] | None = None,
     scope_snapshot: Callable[[], tuple[ScopeKey, Grant]] | None = None,
     authorize_embedding: Callable[[str | None], Grant] | None = None,
 ) -> RankedResult:
@@ -48,8 +56,12 @@ def search_exact(
         raise ValueError("top_k must be between 1 and 100.")
     if strategy not in ("lexical", "dense", "hybrid"):
         raise ValueError("Choose a known ranking strategy.")
-    if strategy != "lexical" and (encoder is None or not encoder.revision):
+    active_encoder = encoder if strategy != "lexical" else None
+    encoder_revision = active_encoder.revision if active_encoder is not None else None
+    if strategy != "lexical" and not encoder_revision:
         raise ValueError("Supply a versioned encoder for dense ranking.")
+    if reuse is not None and encoder_revision != reuse[0].revision:
+        raise ValueError("The encoder revision must match the vector profile.")
 
     initial, grant = scope_snapshot() if scope_snapshot is not None else (None, None)
     allowed = grant.documents if grant is not None else None
@@ -57,6 +69,8 @@ def search_exact(
         raise CapabilityError("Protected encoding requires an explicit disclosure policy.")
     snapshot = load_snapshot(document_ids, allowed, source)
     epoch = str(snapshot.version.epoch)
+    if reuse is None and active_encoder is not None:
+        encoder_revision = active_encoder.revision
 
     def current_version() -> str:
         if scope_snapshot is not None:
@@ -67,9 +81,6 @@ def search_exact(
                 raise ScopeChangedError("The public search snapshot changed.")
         check_encoder()
         return epoch
-
-    active_encoder = encoder if strategy != "lexical" else None
-    encoder_revision = active_encoder.revision if active_encoder else None
 
     def check_encoder() -> None:
         if active_encoder is not None and active_encoder.revision != encoder_revision:
@@ -100,15 +111,39 @@ def search_exact(
             authorize_embedding(doc)
         return active_encoder.encode(text)
 
-    candidates = []
-    for evidence in snapshot.evidence:
-        candidates.append(Candidate(evidence, encode(evidence.text, evidence)))
-    if not candidates:
+    if not snapshot.evidence:
         current_version()
         return RankedResult(RetrievalResult((), uuid4().hex), (), top_k)
-    query_vector = encode(query)
+    misses: dict[VectorKey, Vector] = {}
+    candidates: list[Candidate] = []
+    if reuse is None:
+        candidates.extend(Candidate(item, encode(item.text, item)) for item in snapshot.evidence)
+        query_vector = encode(query)
+    else:
+        profile, store = reuse
+        keys = tuple(
+            VectorKey.from_passage(snapshot.version.incarnation, item, profile, item.text)
+            for item in snapshot.evidence
+        )
+        check_encoder()
+        hits = store.lookup(snapshot.version, keys)
+        assert active_encoder is not None
+        for item, key in zip(snapshot.evidence, keys, strict=True):
+            vector = hits.get(key)
+            if vector is None:
+                check_encoder()
+                vector = active_encoder.encode(item.text)
+                check_encoder()
+                validate_vector(vector, profile.dimensions)
+                misses[key] = vector
+            candidates.append(Candidate(item, vector))
+        check_encoder()
+        query_vector = active_encoder.encode(query)
+        check_encoder()
+        validate_vector(query_vector, profile.dimensions)
+
     check_encoder()
-    return rank_snapshot(
+    result = rank_snapshot(
         Snapshot(epoch, tuple(candidates), encoder_revision),
         query,
         current_version=current_version,
@@ -117,3 +152,8 @@ def search_exact(
         encoder=encoder_revision,
         top_k=top_k,
     )
+    if reuse is not None and misses:
+        profile, store = reuse
+        store.publish(snapshot.version, misses, max_entries=profile.max_entries)
+        current_version()
+    return result
