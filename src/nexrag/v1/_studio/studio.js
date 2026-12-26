@@ -37,3 +37,13 @@ document.querySelector("#clear").addEventListener("click", () => {
   evidence.textContent = "";
   form.elements.text.focus();
 });
+document.querySelector("#export").addEventListener("click", () => {
+  const profile = new Blob(["version: 1\naccess: public\n"], { type: "text/yaml" });
+  const download = document.createElement("a");
+  const url = URL.createObjectURL(profile);
+  download.href = url;
+  download.download = "nexrag-v1.yaml";
+  download.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  status.textContent = "Exported the public profile.";
+});
