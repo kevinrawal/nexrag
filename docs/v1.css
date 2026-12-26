@@ -1,0 +1,47 @@
+.docs-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .75rem 1.75rem;
+  padding: 1.2rem max(1rem, calc((100% - 62rem) / 2));
+  border-bottom: 1px solid #3b3b3b;
+}
+.docs-header a, .docs-links a { color: #c5c4ff; text-decoration: underline; }
+.docs-shell {
+  width: min(100% - 2rem, 62rem);
+  margin: 0 auto;
+  padding: clamp(2rem, 8vw, 6rem) 0;
+}
+.docs-intro { margin-bottom: 2rem; }
+.docs-intro h1 {
+  font-size: clamp(2.1rem, 6vw, 4.2rem);
+  letter-spacing: -.03em;
+  line-height: 1.05;
+  margin-bottom: 1rem;
+}
+.docs-version { color: #c5c4ff; margin-bottom: .5rem; }
+.docs-panel {
+  border: 1px solid #3b3b3b;
+  border-radius: .65rem;
+  margin: 1rem 0;
+  padding: clamp(1rem, 3vw, 1.6rem);
+}
+.docs-panel h2, .docs-panel p { margin-bottom: .65rem; }
+.docs-actions { display: flex; flex-wrap: wrap; gap: .75rem; margin: .65rem 0 1rem; }
+.docs-panel button, .docs-panel select {
+  min-height: 44px;
+  padding: .55rem .85rem;
+  font: inherit;
+  border: 1px solid #7776a9;
+  border-radius: .4rem;
+  background: #2c2b48;
+  color: #fff;
+}
+.docs-panel button { cursor: pointer; }
+.docs-panel button:focus-visible, .docs-panel select:focus-visible, .docs-shell a:focus-visible {
+  outline: 2px solid #c5c4ff;
+  outline-offset: 4px;
+}
+.docs-result { min-height: 1.5em; font-weight: 600; }
+.docs-panel pre { overflow: auto; white-space: pre; margin: .9rem 0 0; }
+.docs-links { list-style: disc; padding: 0 0 0 1.2rem; }
+.docs-links li + li { margin-top: .5rem; }

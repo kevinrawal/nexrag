@@ -44,6 +44,7 @@ dependencies = [
 
 [project.scripts]
 nexrag-v1 = "nexrag.v1.cli:main"
+nexrag-studio = "nexrag.v1.studio:main"
 nexrag-eval = "nexrag.v1.eval_cli:main"
 
 [project.optional-dependencies]
