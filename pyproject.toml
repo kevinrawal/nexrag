@@ -46,6 +46,9 @@ dependencies = [
 nexrag-v1 = "nexrag.v1.cli:main"
 
 [project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.2,<4"]
+qdrant = ["qdrant-client>=1.21,<2"]
+
 
 # Provider extras — install only what you use.
 # These floors are the single source of truth; nothing pins them in core.
