@@ -25,6 +25,7 @@ from ._protection import Binding
 from .access import AccessDeniedError, Grant
 from .contracts import (
     CapabilityError,
+    CapacityError,
     CatalogError,
     DocumentNotFoundError,
     Evidence,
@@ -33,6 +34,7 @@ from .contracts import (
     RevisionConflictError,
     WriteReceipt,
 )
+from .hybrid import Candidate, Encoder, RankedResult, Snapshot, Strategy, rank_snapshot
 from .sources import Chunk
 
 _APP_ID = 0x4E585247  # NXRG
@@ -379,6 +381,73 @@ class Catalog:
         if self.binding and self.binding.authorize(action, document_id) != decision:
             raise AccessDeniedError()
         return result
+
+    def search_exact(
+        self,
+        query: str,
+        *,
+        strategy: Strategy,
+        encoder: Encoder | None,
+        document_ids: frozenset[str] | None,
+        source: str | None,
+        top_k: int,
+    ) -> RankedResult:
+        """Rank an exact snapshot of a small public catalog."""
+        if self.binding is not None:
+            raise CapabilityError("The exact managed profile requires public storage.")
+        _require_text(query, "query", _MAX_QUERY_CHARS)
+        if type(top_k) is not int or not 1 <= top_k <= 100:
+            raise ValueError("top_k must be between 1 and 100.")
+        if strategy not in ("lexical", "dense", "hybrid"):
+            raise ValueError("Choose a known ranking strategy.")
+        if strategy != "lexical" and (encoder is None or not encoder.revision):
+            raise ValueError("Supply a versioned encoder for dense ranking.")
+
+        with self._transaction() as db:
+            epoch = str(db.execute("SELECT epoch FROM meta").fetchone()[0])
+            db.create_function(
+                "selected_id", 1, lambda item: document_ids is None or item in document_ids
+            )
+            records = db.execute(
+                """SELECT h.document_id,h.revision,h.source,p.body,p.position,
+                          p.page,p.start_offset,p.end_offset
+                   FROM heads h JOIN passages p ON p.content_id=h.content_id
+                   WHERE selected_id(h.document_id) AND (? IS NULL OR h.source=?)
+                   LIMIT 1001""",
+                (source, source),
+            )
+            rows: list[
+                tuple[str, str, str | None, str, int, int | None, int | None, int | None]
+            ] = []
+            total_chars = 0
+            for row in records:
+                total_chars += len(row[3])
+                if len(rows) == 1000 or total_chars > 1_048_576:
+                    raise CapacityError("The selected corpus exceeds the exact search budget.")
+                rows.append(row)
+
+        def current_version() -> str:
+            with self._transaction() as db:
+                return str(db.execute("SELECT epoch FROM meta").fetchone()[0])
+
+        active_encoder = encoder if strategy != "lexical" else None
+        candidates = tuple(
+            Candidate(
+                Evidence(doc, rev, label, body, ordinal, 0.0, page, start, end),
+                tuple(active_encoder.encode(body)) if active_encoder else None,
+            )
+            for doc, rev, label, body, ordinal, page, start, end in rows
+        )
+        version = active_encoder.revision if active_encoder else None
+        return rank_snapshot(
+            Snapshot(epoch, candidates, version),
+            query,
+            current_version=current_version,
+            strategy=strategy,
+            query_vector=tuple(active_encoder.encode(query)) if active_encoder else None,
+            encoder=version,
+            top_k=top_k,
+        )
 
     def retrieve(self, query: str, *, top_k: int = 5) -> RetrievalResult:
         """Match literal terms with OR. Higher scores are better (negated FTS5 BM25)."""

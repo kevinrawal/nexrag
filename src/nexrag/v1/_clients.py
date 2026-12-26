@@ -28,6 +28,7 @@ from .contracts import (
     SourceOutcome,
     WriteReceipt,
 )
+from .hybrid import Encoder, RankedResult, Strategy
 from .sources import FileSource, ParseLimits, Parser, TextSource, _prepare_source
 from .state import EvidenceCache, Session, SessionStore, Turn
 
@@ -291,6 +292,30 @@ class AsyncNexRAG:
                 return await _worker(engine.receipt, key)
             raise CapabilityError("Receipts require a file-backed database.")
 
+    async def search_exact(
+        self,
+        query: str,
+        *,
+        strategy: Strategy = "hybrid",
+        encoder: Encoder | None = None,
+        document_ids: frozenset[str] | None = None,
+        source: str | None = None,
+        top_k: int = 5,
+    ) -> RankedResult:
+        """Search a bounded public catalog with an optional injected encoder."""
+        async with self._use("retrieve") as engine:
+            if not isinstance(engine, Catalog):
+                raise CapabilityError("Exact strategy selection requires a public SQLite file.")
+            return await _worker(
+                engine.search_exact,
+                query,
+                strategy=strategy,
+                encoder=encoder,
+                document_ids=document_ids,
+                source=source,
+                top_k=top_k,
+            )
+
     async def retrieve(self, query: str, *, top_k: int = 5) -> RetrievalResult:
         """Return lexical evidence without calling a model."""
         async with self._use("retrieve") as engine:
@@ -507,6 +532,28 @@ class NexRAG:
     def receipt(self, operation_key: str) -> WriteReceipt | None:
         """Look up a durable commit after an interrupted write."""
         return self._call(lambda: self._client.receipt(operation_key))
+
+    def search_exact(
+        self,
+        query: str,
+        *,
+        strategy: Strategy = "hybrid",
+        encoder: Encoder | None = None,
+        document_ids: frozenset[str] | None = None,
+        source: str | None = None,
+        top_k: int = 5,
+    ) -> RankedResult:
+        """Search a bounded public catalog with an optional injected encoder."""
+        return self._call(
+            lambda: self._client.search_exact(
+                query,
+                strategy=strategy,
+                encoder=encoder,
+                document_ids=document_ids,
+                source=source,
+                top_k=top_k,
+            )
+        )
 
     def retrieve(self, query: str, *, top_k: int = 5) -> RetrievalResult:
         """Return lexical evidence without calling a model."""
