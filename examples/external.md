@@ -70,4 +70,18 @@ No evidence or answer cache is enabled. Each search receives a fresh trace ID. P
 
 ## Verification limits
 
-Run `uv run --extra dev --extra qdrant pytest tests/unit/test_v1_external.py`. The fixture exercises local in-memory mode on Linux x86-64, Python 3.12.14 and qdrant-client 1.21.0. It includes a real deletion between search and readback, malformed membership IDs, a changed revision, an encoder mismatch and async use. The service contract tests cover cancellation, saturation and refusal of writes. Server transport, replicated reads, remote readiness, protected Qdrant access and live embedding providers remain unqualified.
+Run `uv run --extra dev --extra qdrant pytest tests/unit/test_v1_external.py`. The fixture exercises local in-memory mode on Linux x86-64, Python 3.12.14 and qdrant-client 1.21.0. It includes a real deletion between search and readback, malformed membership IDs, a changed revision, an encoder mismatch and async use. The service contract tests cover cancellation, saturation and refusal of writes. Replicated reads, distributed readiness, protected Qdrant access and live embedding providers remain unqualified.
+
+## Verify Qdrant over HTTP
+
+Start a fresh Qdrant 1.18.1 container on loopback, run the fixture with the locked 1.18 client, then remove the container.
+
+```sh
+container=$(docker run --rm -d -p 127.0.0.1::6333 qdrant/qdrant:v1.18.1)
+trap 'docker stop "$container" >/dev/null' EXIT
+endpoint="http://$(docker port "$container" 6333/tcp)"
+curl --fail --silent --retry 5 --retry-connrefused "$endpoint/readyz"
+NEXRAG_TEST_QDRANT_URL="$endpoint" uv run --locked --extra dev --extra qdrant pytest tests/unit/test_v1_external.py
+```
+
+The HTTP fixture checks collection metadata and confirms current memberships after search. It exercises deletion between search and readback, changes in payload revision and mismatched encoder configuration. The fixture uses a disposable, single-node instance. A replicated cluster requires its own consistency and readiness qualification.
