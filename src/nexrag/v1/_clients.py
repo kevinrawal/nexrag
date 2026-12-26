@@ -39,7 +39,7 @@ from .generation import (
     StreamEvent,
     pack_context,
 )
-from .hybrid import Encoder, RankedResult, Strategy
+from .hybrid import EmbeddingPolicy, Encoder, RankedResult, Strategy
 from .runtime import Runtime
 from .sources import FileSource, ParseLimits, Parser, TextSource, _prepare_source
 from .state import EvidenceCache, ScopeChangedError, Session, SessionStore, Turn
@@ -311,19 +311,21 @@ class AsyncNexRAG:
         *,
         strategy: Strategy = "hybrid",
         encoder: Encoder | None = None,
+        embedding_policy: EmbeddingPolicy | None = None,
         document_ids: frozenset[str] | None = None,
         source: str | None = None,
         top_k: int = 5,
     ) -> RankedResult:
-        """Search a bounded public catalog with an optional injected encoder."""
+        """Search a bounded catalog with an optional injected encoder."""
         async with self._use("retrieve") as engine:
             if not isinstance(engine, Catalog):
-                raise CapabilityError("Exact strategy selection requires a public SQLite file.")
+                raise CapabilityError("Exact strategy selection requires a SQLite file.")
             return await _worker(
                 engine.search_exact,
                 query,
                 strategy=strategy,
                 encoder=encoder,
+                embedding_policy=embedding_policy,
                 document_ids=document_ids,
                 source=source,
                 top_k=top_k,
@@ -643,16 +645,18 @@ class NexRAG:
         *,
         strategy: Strategy = "hybrid",
         encoder: Encoder | None = None,
+        embedding_policy: EmbeddingPolicy | None = None,
         document_ids: frozenset[str] | None = None,
         source: str | None = None,
         top_k: int = 5,
     ) -> RankedResult:
-        """Search a bounded public catalog with an optional injected encoder."""
+        """Search a bounded catalog with an optional injected encoder."""
         return self._call(
             lambda: self._client.search_exact(
                 query,
                 strategy=strategy,
                 encoder=encoder,
+                embedding_policy=embedding_policy,
                 document_ids=document_ids,
                 source=source,
                 top_k=top_k,

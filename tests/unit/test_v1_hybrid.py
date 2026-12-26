@@ -98,3 +98,54 @@ def test_managed_profile_observes_replacements_and_pre_rank_filters(tmp_path) ->
         updated = engine.search_exact("Berlin", encoder=CityEncoder(), source="guide")
         assert [item.revision for item in updated.result.evidence] == [second.active_revision]
         assert not engine.search_exact("Paris", strategy="lexical", source="guide").result.evidence
+
+
+def test_protected_hybrid_filters_before_encoder_and_checks_egress(tmp_path) -> None:
+    from nexrag.v1 import AccessDeniedError, CapabilityError, Grant, NexRAG, Scope
+
+    class Authority:
+        allowed = None
+
+        def authorize(self, scope, action):
+            if scope.principal == "auditor" and action in ("retrieve", "embed"):
+                return Grant("restricted", self.allowed if action == "retrieve" else None)
+            return Grant("owner")
+
+    class Spy:
+        revision = "fixture"
+
+        def __init__(self):
+            self.seen = []
+
+        def encode(self, text):
+            self.seen.append(text)
+            return (1.0, 0.0)
+
+    authority, spy = Authority(), Spy()
+    location = tmp_path / "shared.db"
+    with (
+        NexRAG(
+            database=location, scope=Scope("rail", "guides", "owner"), policy=authority
+        ) as owner,
+        NexRAG(
+            database=location, scope=Scope("rail", "guides", "auditor"), policy=authority
+        ) as auditor,
+        NexRAG(
+            database=location, scope=Scope("other", "guides", "owner"), policy=authority
+        ) as other,
+    ):
+        item = owner.ingest("Paris confidential", operation_key="allowed")
+        owner.ingest("Paris employee-only", operation_key="hidden")
+        other.ingest("Paris foreign", operation_key="foreign")
+        authority.allowed = frozenset({item.document_id})
+        with pytest.raises(CapabilityError):
+            auditor.search_exact("Paris", encoder=spy)
+        with pytest.raises(AccessDeniedError):
+            auditor.search_exact("Paris", encoder=spy, embedding_policy=lambda *args: "")
+        result = auditor.search_exact(
+            "Paris",
+            encoder=spy,
+            embedding_policy=lambda text, item: text.replace("confidential", "[redacted]"),
+        )
+        assert spy.seen == ["Paris [redacted]", "Paris"]
+        assert [hit.document_id for hit in result.result.evidence] == [item.document_id]
