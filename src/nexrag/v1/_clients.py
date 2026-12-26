@@ -40,6 +40,7 @@ from .generation import (
     pack_context,
 )
 from .hybrid import EmbeddingPolicy, Encoder, RankedResult, Strategy
+from .runtime import Runtime
 from .sources import FileSource, ParseLimits, Parser, TextSource, _prepare_source
 from .state import EvidenceCache, ScopeChangedError, Session, SessionStore, Turn
 
@@ -392,9 +393,17 @@ class AsyncNexRAG:
         budget: ContextBudget = _DEFAULT_CONTEXT,
         policy: ContentPolicy | None = None,
         top_k: int = 5,
+        deadline_seconds: float = 30.0,
     ) -> AsyncGenerator[StreamEvent, None]:
         """Yield generation events and close the provider on early exit."""
-        return self._answer_events(question, provider, budget=budget, policy=policy, top_k=top_k)
+        return self._answer_events(
+            question,
+            provider,
+            budget=budget,
+            policy=policy,
+            top_k=top_k,
+            deadline_seconds=deadline_seconds,
+        )
 
     async def _answer_events(
         self,
@@ -404,6 +413,7 @@ class AsyncNexRAG:
         budget: ContextBudget,
         policy: ContentPolicy | None,
         top_k: int,
+        deadline_seconds: float,
     ) -> AsyncGenerator[StreamEvent, None]:
         self._check_open()
         try:
@@ -420,6 +430,7 @@ class AsyncNexRAG:
             protected=self._protection is not None,
             authorize=self._authorize_answer,
             policy=policy,
+            deadline_seconds=deadline_seconds,
         ) as stream:
             async for event in stream:
                 yield event
@@ -432,15 +443,24 @@ class AsyncNexRAG:
         budget: ContextBudget = _DEFAULT_CONTEXT,
         policy: ContentPolicy | None = None,
         top_k: int = 5,
+        runtime: Runtime | None = None,
+        runtime_scope: str = "public",
     ) -> Answer:
         """Return the terminal answer after a bounded generation attempt."""
-        async with aclosing(
-            self.stream_answer(question, provider, budget=budget, policy=policy, top_k=top_k)
-        ) as events:
-            async for event in events:
-                if event.answer is not None:
-                    return event.answer
-        raise RuntimeError("Generation ended without a terminal result.")
+
+        async def collect() -> Answer:
+            async with aclosing(
+                self.stream_answer(question, provider, budget=budget, policy=policy, top_k=top_k)
+            ) as events:
+                async for event in events:
+                    if event.answer is not None:
+                        return event.answer
+            raise RuntimeError("Generation ended without a terminal result.")
+
+        if runtime is None:
+            return await collect()
+        scope = self._protection.namespace if self._protection else runtime_scope
+        return await runtime.run(scope, collect)
 
     async def query(self, question: str) -> Never:
         """Generation is unavailable in this profile."""

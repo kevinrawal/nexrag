@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import unicodedata
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
@@ -20,7 +21,7 @@ from .contracts import Evidence, RetrievalResult
 
 type RetrievalStatus = Literal["ok", "insufficient_evidence", "partial", "blocked", "failed"]
 type ContextStatus = RetrievalStatus | Literal["budget_exceeded"]
-type AnswerStatus = ContextStatus | Literal["cancelled", "invalid_citation"]
+type AnswerStatus = ContextStatus | Literal["cancelled", "invalid_citation", "timed_out"]
 type Authorize = Callable[[tuple[Evidence, ...]], Awaitable[bool]]
 
 _INSTRUCTION = (
@@ -243,9 +244,14 @@ class GenerationStream:
         protected: bool,
         authorize: Authorize | None = None,
         policy: ContentPolicy | None = None,
+        deadline_seconds: float = 30.0,
     ) -> None:
         if type(protected) is not bool:
             raise ValueError("Choose a boolean protection mode.")
+        if not math.isfinite(deadline_seconds) or not 0 < deadline_seconds <= 120:
+            raise ValueError("Use a finite generation deadline up to 120 seconds.")
+        self._deadline_seconds = deadline_seconds
+        self._deadline: float | None = None
         self._context = context
         self._provider = provider
         self._protected = protected
@@ -426,7 +432,16 @@ class GenerationStream:
             raise RuntimeError("Only one stream reader is supported.")
         self._reading = True
         try:
-            return await self._deliver()
+            if self._deadline is None:
+                self._deadline = asyncio.get_running_loop().time() + self._deadline_seconds
+            if asyncio.get_running_loop().time() >= self._deadline:
+                raise TimeoutError
+            async with asyncio.timeout_at(self._deadline):
+                return await self._deliver()
+        except TimeoutError:
+            outcome = self._finish("timed_out")
+            await self._stop()
+            return StreamEvent("terminal", self._context.trace_id, answer=outcome)
         except asyncio.CancelledError:
             await self.aclose()
             raise
