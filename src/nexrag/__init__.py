@@ -15,7 +15,9 @@ from nexrag.v1 import (
     RevisionConflictError,
     Scope,
     Settings,
+    SQLiteVectorProfile,
     TextSource,
+    VectorStoreError,
     WriteReceipt,
 )
 
@@ -37,6 +39,8 @@ __all__ = [
     "Scope",
     "Settings",
     "TextSource",
+    "SQLiteVectorProfile",
+    "VectorStoreError",
     "WriteReceipt",
     "__version__",
 ]

@@ -2,6 +2,7 @@
 
 from nexrag.exceptions import NexRAGError
 from nexrag.v1._clients import AsyncNexRAG, NexRAG
+from nexrag.v1._vector_reuse import SQLiteVectorProfile, VectorStoreError
 from nexrag.v1.contracts import (
     CapabilityError,
     CapacityError,
@@ -68,5 +69,7 @@ __all__ = [
     "OperationConflictError",
     "RetrievalResult",
     "RevisionConflictError",
+    "SQLiteVectorProfile",
+    "VectorStoreError",
     "WriteReceipt",
 ]
