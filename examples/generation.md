@@ -17,6 +17,19 @@ For async streaming, wrap `engine.stream_answer(...)` in `contextlib.aclosing` s
 
 The context and answer budgets count UTF-8 bytes. A provider adapter must account for its own tokens, request framing and remote timeouts. Empty or blocked retrieval bypasses the provider. Generation makes one attempt and reports policy refusal, invalid citations and failed output as typed outcomes.
 
+## Evaluate support for cited claims
+
+Use an explicit judge after generation. This offline example checks for a verbatim quotation in the extractive answer above.
+
+```python
+from nexrag.v1.citation_eval import evaluate_citations
+
+report = evaluate_citations(answer, lambda claim, passages: claim in passages, max_claims=5)
+assert report.supported_fraction == 1 and report.invalid == 0
+```
+
+The judge receives each answer claim and the passages it cites. The evaluator skips judging when the answer exceeds the claim limit. Exceptions and malformed judge responses count as invalid, alongside the support fraction for valid judgments. The host controls whether cited content can be shared with its chosen judge.
+
 ## Use a hosted model
 
 Install `pip install "nexrag[openai]==1.0.0"`. Provide `OPENAI_API_KEY` through your environment and set `NEXRAG_GENERATION_MODEL` to a model that supports structured Chat Completions. This example sends the question and retrieved text to the provider and can incur charges.
