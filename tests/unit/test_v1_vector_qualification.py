@@ -4,6 +4,7 @@ import asyncio
 import sqlite3
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 
@@ -38,6 +39,7 @@ class Encoder:
 
 def compare(actual: RankedResult, expected: RankedResult) -> None:
     assert actual.branch_ranks == expected.branch_ranks
+    assert actual.requested == expected.requested
     assert actual.underfilled == expected.underfilled
     assert [replace(hit, score=0) for hit in actual.result.evidence] == [
         replace(hit, score=0) for hit in expected.result.evidence
@@ -47,12 +49,12 @@ def compare(actual: RankedResult, expected: RankedResult) -> None:
     )
 
 
-def vector_rows(path: Path) -> int:
-    with sqlite3.connect(path) as db:
+def vector_rows(path: Path) -> int | None:
+    with closing(sqlite3.connect(path)) as db:
         table = db.execute(
             "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vector_cache_v1'"
         ).fetchone()
-        return db.execute("SELECT count(*) FROM vector_cache_v1").fetchone()[0] if table else 0
+        return db.execute("SELECT count(*) FROM vector_cache_v1").fetchone()[0] if table else None
 
 
 def test_sync_and_async_share_exact_order_and_persist_across_reopen(tmp_path: Path) -> None:
@@ -64,14 +66,27 @@ def test_sync_and_async_share_exact_order_and_persist_across_reopen(tmp_path: Pa
         c = default.ingest("depot route C", source="notes", operation_key="c")
         assert default.ingest("station route B", source="guide", operation_key="b") == b
         baseline = Encoder()
-        expected = default.search_exact(QUERY, encoder=baseline)
-        assert len(baseline.inputs) == 4
-        assert vector_rows(path) == 0
+        expected = default.search_exact(QUERY, strategy="dense", encoder=baseline)
+        assert sorted(baseline.inputs) == [
+            "depot route C",
+            QUERY,
+            "station route A",
+            "station route B",
+        ]
+        assert {hit.document_id for hit in expected.result.evidence} == {
+            a.document_id,
+            b.document_id,
+            c.document_id,
+        }
+        assert vector_rows(path) is None
     options = {"document_ids": frozenset({a.document_id, c.document_id}), "source": "guide"}
     with NexRAG(database=path, vector_profile=PROFILE) as configured:
         cold = Encoder()
-        compare(configured.search_exact(QUERY, encoder=cold), expected)
-        assert set(cold.inputs) == {"station route A", "station route B", "depot route C", QUERY}
+        compare(configured.search_exact(QUERY, strategy="dense", encoder=cold), expected)
+        assert cold.inputs == baseline.inputs
+        warm = Encoder()
+        compare(configured.search_exact(QUERY, strategy="dense", encoder=warm), expected)
+        assert warm.inputs == [QUERY]
         filtered = Encoder()
         result = configured.search_exact(QUERY, encoder=filtered, **options)
         assert [hit.document_id for hit in result.result.evidence] == [a.document_id]
@@ -84,12 +99,15 @@ def test_sync_and_async_share_exact_order_and_persist_across_reopen(tmp_path: Pa
             AsyncNexRAG(database=path) as default,
             AsyncNexRAG(database=other_path, vector_profile=PROFILE) as unrelated,
         ):
-            warm = Encoder()
-            compare(await configured.search_exact(QUERY, encoder=warm), expected)
-            assert warm.inputs == [QUERY]
+            reopened = Encoder()
+            compare(
+                await configured.search_exact(QUERY, strategy="dense", encoder=reopened), expected
+            )
+            assert reopened.inputs == [QUERY]
             uncached = Encoder()
-            compare(await default.search_exact(QUERY, encoder=uncached), expected)
-            assert len(uncached.inputs) == 4
+            compare(await default.search_exact(QUERY, strategy="dense", encoder=uncached), expected)
+            assert uncached.inputs == baseline.inputs
+            assert vector_rows(path) == 3
             empty = Encoder()
             assert not (
                 await configured.search_exact(QUERY, encoder=empty, source="missing")
@@ -158,8 +176,9 @@ def test_stale_or_interrupted_work_never_publishes_and_deletion_stays_deleted(
             operation_key="edit-again",
         )
         updated = Encoder()
-        fresh_result = configured.search_exact(QUERY, encoder=updated)
-        assert set(updated.inputs) == {QUERY, "station second revision"}
+        fresh_result = configured.search_exact(QUERY, strategy="dense", encoder=updated)
+        assert updated.inputs == ["station second revision", QUERY]
+        compare(fresh_result, writer.search_exact(QUERY, strategy="dense", encoder=Encoder()))
         assert any(
             hit.revision == replacement.active_revision for hit in fresh_result.result.evidence
         )
@@ -169,16 +188,22 @@ def test_stale_or_interrupted_work_never_publishes_and_deletion_stays_deleted(
             operation_key="delete",
         )
         after_deletion = Encoder()
-        result = configured.search_exact(QUERY, encoder=after_deletion)
+        result = configured.search_exact(QUERY, strategy="dense", encoder=after_deletion)
         assert [hit.document_id for hit in result.result.evidence] == [first.document_id]
         assert after_deletion.inputs == [QUERY]
+        compare(result, writer.search_exact(QUERY, strategy="dense", encoder=Encoder()))
+        assert configured.purge_vectors() > 0
+        assert vector_rows(path) == 0
+        after_purge = Encoder()
+        compare(configured.search_exact(QUERY, strategy="dense", encoder=after_purge), result)
+        assert after_purge.inputs == ["station second revision", QUERY]
         incompatible = Encoder()
         incompatible.revision = "r2"
         with pytest.raises(ValueError):
-            configured.search_exact(QUERY, encoder=incompatible)
+            configured.search_exact(QUERY, strategy="dense", encoder=incompatible)
         assert not incompatible.inputs
         with NexRAG(database=path, vector_profile=replace(PROFILE, revision="r2")) as new_model:
-            compare(new_model.search_exact(QUERY, encoder=incompatible), result)
+            compare(new_model.search_exact(QUERY, strategy="dense", encoder=incompatible), result)
             assert set(incompatible.inputs) == {QUERY, "station second revision"}
 
 
@@ -252,7 +277,7 @@ def test_disclosure_and_protected_search_never_touch_vector_storage(
         with pytest.raises(AccessDeniedError):
             client.search_exact(QUERY, encoder=denied, embedding_policy=redact)
         assert not denied.inputs
-        assert vector_rows(protected) == 0
+        assert vector_rows(protected) is None
 
     captured = capsys.readouterr()
     assert secret not in caplog.text + captured.out + captured.err
