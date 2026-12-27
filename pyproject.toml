@@ -49,6 +49,7 @@ nexrag-studio = "nexrag.v1.studio:main"
 nexrag-eval = "nexrag.v1.eval_cli:main"
 
 [project.optional-dependencies]
+indexed = ["numpy>=1.26,<3"]
 redis = ["redis>=7,<9"]
 postgres = ["psycopg[binary]>=3.2,<4"]
 qdrant = ["qdrant-client>=1.18,<1.19"]
@@ -171,6 +172,7 @@ all = [
 
 # Dev dependencies
 dev = [
+    "nexrag[indexed]",
     "pytest>=8.0",
     "pytest-cov>=5.0",
     "ruff>=0.4",        # linter + formatter

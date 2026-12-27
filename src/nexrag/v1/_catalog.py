@@ -14,6 +14,7 @@ from typing import Literal
 from uuid import uuid4
 
 from ._exact_search import ExactSnapshot, search_exact
+from ._index_types import REGION_SCHEMA, Region
 from ._local import (
     _MAX_DOCUMENT_CHARS,
     _MAX_QUERY_CHARS,
@@ -259,6 +260,7 @@ class Catalog:
         vector_profile: SQLiteVectorProfile | None = None,
     ) -> None:
         path = path.resolve()
+        self._path = path
         self._uri = path.as_uri() + "?mode=rw"
         self.binding = binding
         self._vector_profile = vector_profile
@@ -294,12 +296,20 @@ class Catalog:
             row = db.execute("SELECT epoch FROM epochs WHERE namespace=?", (namespace,)).fetchone()
             return self._incarnation, row[0] if row else 0
 
-    def ingest(self, text: str, *, source: str | None = None, operation_key: str) -> WriteReceipt:
+    def ingest(
+        self, text: str, *, source: str | None = None, operation_key: str, region: int | None = None
+    ) -> WriteReceipt:
         _require_text(text, "text", _MAX_DOCUMENT_CHARS)
-        return self._write("ingest", operation_key, None, None, text, source)
+        return self._write("ingest", operation_key, None, None, text, source, region=region)
 
     def ingest_chunks(
-        self, chunks: tuple[Chunk, ...], digest: str, *, source: str, operation_key: str
+        self,
+        chunks: tuple[Chunk, ...],
+        digest: str,
+        *,
+        source: str,
+        operation_key: str,
+        region: int | None = None,
     ) -> WriteReceipt:
         return self._write(
             "ingest",
@@ -310,6 +320,7 @@ class Catalog:
             source,
             chunks,
             digest,
+            region,
         )
 
     def update(
@@ -320,12 +331,15 @@ class Catalog:
         expected_revision: str,
         source: str | None = None,
         operation_key: str,
+        region: int | None = None,
     ) -> WriteReceipt:
-        if text is None and source is None:
+        if text is None and source is None and region is None:
             raise ValueError("Provide text or a source label to update.")
         if text is not None:
             _require_text(text, "text", _MAX_DOCUMENT_CHARS)
-        return self._write("update", operation_key, document_id, expected_revision, text, source)
+        return self._write(
+            "update", operation_key, document_id, expected_revision, text, source, region=region
+        )
 
     def delete(
         self, document_id: str, *, expected_revision: str, operation_key: str
@@ -342,6 +356,7 @@ class Catalog:
         source: str | None,
         chunks: tuple[Chunk, ...] | None = None,
         digest: str | None = None,
+        region: int | None = None,
     ) -> WriteReceipt:
         if action != "ingest":
             if document_id is None or expected_revision is None:
@@ -354,6 +369,10 @@ class Catalog:
         if chunks is not None:
             fields.append(digest)
             fields.append([(c.page, c.start, c.end) for c in chunks])
+        if region is not None:
+            if self.binding is not None:
+                raise CapabilityError("Regions require a public catalog.")
+            fields.append({"region": Region(region).value})
         request = json.dumps(fields, ensure_ascii=False)
         try:
             fingerprint = hashlib.sha256(request.encode()).digest()
@@ -379,6 +398,12 @@ class Catalog:
                 action == "delete",
                 chunks,
             )
+            if region is not None:
+                db.execute(REGION_SCHEMA)
+                db.execute(
+                    "INSERT OR REPLACE INTO index_regions VALUES (?, ?)",
+                    (result.document_id, region),
+                )
             db.execute(
                 "INSERT INTO operations VALUES (?, ?, ?, ?, ?)",
                 (key, fingerprint, result.document_id, result.active_revision, result.trace_id),
