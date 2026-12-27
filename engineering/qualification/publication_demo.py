@@ -25,9 +25,12 @@ def writer(root: Path, action: str) -> None:
 
 
 def demo(root: Path) -> None:
+    root = root.resolve()
+
     def run(action: str, code: int = 0) -> None:
         result = subprocess.run(
             [sys.executable, "-m", "engineering.qualification.publication_demo", str(root), action],
+            cwd=Path(__file__).resolve().parents[2],
             timeout=30,
         )
         if result.returncode != code:

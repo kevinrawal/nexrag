@@ -64,12 +64,16 @@ def test_no_fallback(index: ModuleType, tmp_path: Path, damage: str) -> None:
     assert not old.exists() and not current.exists()
 
 
-def test_restore(index: ModuleType, tmp_path: Path) -> None:
+@pytest.mark.parametrize("fresh", [True, False])
+def test_restore(index: ModuleType, tmp_path: Path, fresh: bool) -> None:
     old = index.publish(tmp_path)
     backup = tmp_path / "backup"
     shutil.copyfile(tmp_path / "fixture.db", backup)
     index.replace(tmp_path, 1, 2, 0, ["later"])
     index.publish(tmp_path)
+    if fresh:
+        tmp_path = tmp_path / "restored"
+        tmp_path.mkdir()
     shutil.copyfile(backup, tmp_path / "fixture.db")
     index.restored(tmp_path)
     results = []
@@ -122,3 +126,19 @@ def test_delivery_holds_writer_lock(index: ModuleType, tmp_path: Path) -> None:
 
     index.read(tmp_path, deliver)
     assert deliveries == [["a", "a"]]
+
+
+@pytest.mark.parametrize(
+    "database,mode",
+    [("pins.db", "EXCLUSIVE"), ("fixture.db", "EXCLUSIVE"), ("fixture.db", "IMMEDIATE")],
+)
+def test_busy_reader(
+    index: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, database: str, mode: str
+) -> None:
+    index.publish(tmp_path)
+    connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect", lambda path: connect(path, timeout=0))
+    with closing(connect(tmp_path / database)) as writer:
+        writer.execute(f"BEGIN {mode}")
+        with pytest.raises(index.Unavailable, match="busy"):
+            index.read(tmp_path, lambda _: pytest.fail("unexpected delivery"))

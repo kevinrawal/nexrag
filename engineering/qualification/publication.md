@@ -35,8 +35,9 @@ Use only a dedicated local directory, public data and one collection.
 * A reader reproduces the entire expected file before accepting candidates.
   Only integer region equality or all rows are supported. It checks both the
   manifest and snapshot again under BEGIN IMMEDIATE, resolves payloads from
-  SQLite and keeps the writer lock through a short synchronous callback.
-  An unavailable generation invokes no callback. An empty result invokes it once.
+  SQLite and keeps the writer lock through a short, trusted, nonreentrant
+  synchronous callback. An unavailable generation or lock timeout invokes no
+  callback and raises `Unavailable`. An empty result invokes the callback once.
   This serializes deliveries and costs a full scan. Do not call out to providers
   or reenter the writer from the callback.
 * A separate rollback-journal SQLite file holds shared read locks while builders
@@ -45,8 +46,9 @@ Use only a dedicated local directory, public data and one collection.
   supporting local SQLite locks. Continuous traffic can postpone reclamation.
 * Reopen validates on every read. Rebuild from current SQLite rows and collect
   after damage. Never select a different file by age. For offline restore, stop
-  workers, restore a consistent fixture.db into the fixture directory and call
-  `restored(root)` before restarting to rotate the incarnation. A byte-identical
+  workers, restore a consistent fixture.db into a fresh or existing directory
+  and call `restored(root)` before restarting to recreate pin storage if needed
+  and rotate the incarnation. A byte-identical
   rollback cannot be detected automatically. This tests process failure only.
   Power loss, directory durability and recovery of SQLite itself remain open.
 

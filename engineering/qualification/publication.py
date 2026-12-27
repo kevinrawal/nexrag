@@ -17,16 +17,30 @@ class Unavailable(Exception):
 
 
 @contextmanager
-def transaction(root: Path, *, write: bool = False) -> Iterator[sqlite3.Connection]:
-    with closing(sqlite3.connect(root / "fixture.db")) as db, db:
-        db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+def transaction(
+    root: Path, *, write: bool = False, database: str = "fixture.db"
+) -> Iterator[sqlite3.Connection]:
+    with closing(sqlite3.connect(root / database)) as db, db:
+        try:
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            if not write:
+                # BEGIN is deferred. Force a shared lock before handing out the connection.
+                db.execute("SELECT * FROM sqlite_master LIMIT 1").fetchone()
+        except sqlite3.OperationalError as exc:
+            if exc.sqlite_errorcode & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                raise Unavailable("database busy") from exc
+            raise
         yield db
 
 
-def create(root: Path) -> None:
+def init_pins(root: Path) -> None:
     # A separate rollback-journal DB gives us shared pins that die with the process.
     with closing(sqlite3.connect(root / "pins.db")) as pins:
-        pins.execute("CREATE TABLE pins(dummy)")
+        pins.execute("CREATE TABLE IF NOT EXISTS pins(dummy)")
+
+
+def create(root: Path) -> None:
+    init_pins(root)
     with transaction(root, write=True) as db:
         db.execute("CREATE TABLE state(store TEXT, epoch INTEGER, fence TEXT, manifest TEXT)")
         db.execute("INSERT INTO state VALUES (?, 0, NULL, NULL)", (uuid4().hex,))
@@ -38,6 +52,7 @@ def create(root: Path) -> None:
 
 def restored(root: Path) -> None:
     """Run offline after restoring fixture.db, before restarting workers."""
+    init_pins(root)
     with transaction(root, write=True) as db:
         db.execute("UPDATE state SET store=?, fence=NULL, manifest=NULL", (uuid4().hex,))
 
@@ -55,9 +70,7 @@ def replace(root: Path, doc: int, revision: int, region: int, passages: list[str
 
 @contextmanager
 def pin(root: Path) -> Iterator[None]:
-    with closing(sqlite3.connect(root / "pins.db")) as pins, pins:
-        pins.execute("BEGIN")
-        pins.execute("SELECT * FROM pins").fetchall()
+    with transaction(root, database="pins.db"):
         yield
 
 
