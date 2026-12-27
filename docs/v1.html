@@ -193,7 +193,7 @@ source = TextSource(<span class="str">"Paris daily\fBerlin weekly"</span>, <span
         <p>When passengers ask for “the French capital” and the document says “Paris”, compare lexical search with an encoder trained for semantic similarity. SQLite’s <code>search_exact()</code> accepts <code>lexical</code>, <code>dense</code> and <code>hybrid</code> strategies. The default hybrid strategy merges lexical and dense ranks. Dense and hybrid require an encoder with a stable <code>revision</code> and an <code>encode(text)</code> method.</p>
         <p><strong>Plan for the cost.</strong> Exact search encodes the selected passages again on each dense or hybrid query. Narrow the selection by source or document IDs before ranking. The limit is 1,000 passages and 1,048,576 characters, even if you request one result.</p>
         <a href="https://github.com/kevinrawal/nexrag/blob/main/examples/hybrid_retrieval.md">Compare rankings and rerank results →</a>
-        <a href="https://github.com/kevinrawal/nexrag/blob/main/examples/sqlite_vector_reuse.md">Reuse passage vectors in SQLite →</a>
+        <a href="https://github.com/kevinrawal/nexrag/blob/main/examples/sqlite_vector_reuse.md">Preview upcoming 1.1.0: reuse passage vectors in SQLite →</a>
       </section>
 
       <section id="generation">
