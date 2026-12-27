@@ -28,6 +28,12 @@
     {"id":"cal-museum","query":"museum opening times","relevant_ids":[]},
     {"id":"cal-wifi","query":"wireless internet password","relevant_ids":[]}
   ],
+  "transit_no_answer": [
+    {"id":"fare-price","query":"What is the night bus fare at Harbor East?","relevant_ids":[]},
+    {"id":"refund-deadline","query":"How many days do I have to submit fare refund requests at Cedar Square?","relevant_ids":[]},
+    {"id":"rack-capacity","query":"How many bicycles fit in the racks behind the rear door at Alder Wharf?","relevant_ids":[]},
+    {"id":"airport-frequency","query":"How often does the shuttle outside arrivals at Beacon Gate run?","relevant_ids":[]}
+  ],
   "cases": [
     {"id":"bike-alias","query":"folding bikes where racks","relevant_ids":["bicycle@r1"]},
     {"id":"lift-access","query":"step-free boarding wheelchair lift assistance","relevant_ids":["access@r1","accessibility-faq@r1"]},

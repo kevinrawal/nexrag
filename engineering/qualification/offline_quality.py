@@ -12,7 +12,7 @@ from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
-from nexrag.v1 import NexRAG, RetrievalResult
+from nexrag.v1 import NexRAG, RetrievalResult, SQLiteIndexProfile
 from nexrag.v1.citation_eval import evaluate_citations
 from nexrag.v1.evaluation import Case, Observation, Thresholds, evaluate
 from nexrag.v1.generation import Answer, Citation, Claim
@@ -99,6 +99,30 @@ def _citation_metrics(data: dict[str, Any], evidence_by_ref: dict[str, Any]) -> 
     }
 
 
+def _calibrate(engine: NexRAG, encoder: HashEncoder, data: dict[str, Any]) -> dict[str, Any]:
+    calibration = data["dense_calibration"]
+    negatives = [*calibration, *data.get("transit_no_answer", [])]
+    examples = [*negatives, *data["cases"]]
+    if (
+        not calibration
+        or any(item["relevant_ids"] != [] for item in negatives)
+        or len({item["id"] for item in examples}) != len(examples)
+        or len({tuple(TOKEN.findall(item["query"].lower())) for item in examples}) != len(examples)
+    ):
+        raise ValueError("Use separate, distinct no-answer examples for dense calibration.")
+    scores = {}
+    for item in calibration:
+        result = engine.search_indexed(item["query"], encoder=encoder, top_k=1).result
+        if len(result.evidence) != 1 or not math.isfinite(result.evidence[0].score):
+            raise ValueError("Dense calibration requires a finite top score for each case.")
+        scores[item["id"]] = result.evidence[0].score
+    return {
+        "calibration_scores": scores,
+        "cutoff": max(scores.values()),
+        "rule": "retain all hits only when top score > maximum calibration score",
+    }
+
+
 def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
     thresholds_data = dict(data["thresholds"])
     min_citation_support = thresholds_data.pop("min_citation_support", None)
@@ -110,7 +134,10 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
     evidence_by_ref: dict[str, Any] = {}
     with (
         tempfile.TemporaryDirectory(prefix="nexrag-quality-") as scratch,
-        NexRAG(database=Path(scratch) / "catalog.db") as engine,
+        NexRAG(
+            database=Path(scratch) / "catalog.db",
+            index_profile=SQLiteIndexProfile("quality", HashEncoder.revision, DIMENSIONS),
+        ) as engine,
     ):
         receipts: dict[str, tuple[str, str]] = {}
         latest: dict[str, dict[str, str]] = {}
@@ -167,12 +194,22 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
                 evidence_by_ref[ref] = match
 
         encoder = HashEncoder()
-        reports: dict[str, Any] = {}
-        for strategy in ("bm25", "exact-lexical", "exact-hybrid"):
+        engine.build_index(encoder)
+        policy = _calibrate(engine, encoder, data)
+
+        def measure(strategy: str, cases: tuple[Case, ...], *, gate: bool) -> dict[str, Any]:
+            hits: dict[str, list[dict[str, Any]]] = {}
 
             def search(query: str, limit: int, selected_strategy: str = strategy) -> Observation:
                 if selected_strategy == "bm25":
                     result = engine.retrieve(query, top_k=limit)
+                elif selected_strategy.startswith("indexed-"):
+                    result = engine.search_indexed(
+                        query,
+                        strategy="lexical" if selected_strategy == "indexed-lexical" else "dense",
+                        encoder=encoder,
+                        top_k=limit,
+                    ).result
                 else:
                     ranked = engine.search_exact(
                         query,
@@ -182,7 +219,11 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
                     )
                     result = ranked.result
                 evidence_items = []
+                if len(result.evidence) > limit:
+                    raise ValueError("Too many results.")
                 for item in result.evidence:
+                    if not math.isfinite(item.score):
+                        raise ValueError("Expected a finite evidence score.")
                     try:
                         label = labels[(item.document_id, item.revision)]
                     except KeyError as exc:
@@ -191,28 +232,59 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
                         ) from exc
                     evidence_items.append(replace(item, document_id=label))
                 evidence = tuple(evidence_items)
+                if (
+                    selected_strategy == "indexed-dense-policy"
+                    and evidence
+                    and evidence[0].score <= policy["cutoff"]
+                ):
+                    evidence = ()
+                hits[query] = [
+                    {"label": ev.document_id, "position": ev.position, "score": ev.score}
+                    for ev in evidence
+                ]
                 return Observation(RetrievalResult(evidence, result.trace_id), 0.0)
 
             report = evaluate(cases, search, top_k=top_k)
-            summary = {
+            summary: dict[str, Any] = {
                 "recall_at_k": report.recall_at_k,
                 "abstention_accuracy": report.abstention_accuracy,
                 "p95_latency_ms": report.p95_latency_ms,
                 "total_cost_usd": report.total_cost_usd,
                 "invalid_rate": report.invalid_rate,
+                "false_abstentions": [
+                    case.id
+                    for case, row in zip(cases, report.rows, strict=True)
+                    if row.valid and case.relevant_ids and not hits[case.query]
+                ],
                 "rows": [
                     {
                         "case_id": row.case_id,
+                        "relevant_ids": sorted(case.relevant_ids),
+                        "hits": hits[case.query] if row.valid else None,
                         "recall": row.recall,
                         "correct_abstention": row.correct_abstention,
                         "latency_ms": row.latency_ms,
                         "valid": row.valid,
                     }
-                    for row in report.rows
+                    for case, row in zip(cases, report.rows, strict=True)
                 ],
             }
-            summary["failures"] = thresholds.failures(report)
-            reports[strategy] = summary
+            if gate:
+                summary["failures"] = thresholds.failures(report)
+            return summary
+
+        indexed = ("indexed-lexical", "indexed-dense", "indexed-dense-policy")
+        reports = {
+            name: measure(name, cases, gate=True)
+            for name in ("bm25", "exact-lexical", "exact-hybrid", *indexed)
+        }
+        diagnostic = tuple(
+            Case(item["id"], item["query"], frozenset())
+            for item in data.get("transit_no_answer", [])
+        )
+        transit = (
+            {name: measure(name, diagnostic, gate=False) for name in indexed} if diagnostic else {}
+        )
 
     citations = _citation_metrics(data, evidence_by_ref)
     citation_gate_failed = min_citation_support is not None and (
@@ -235,6 +307,8 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
             "note": "offline CPU/local catalog; no provider calls",
         },
         "retrieval": reports,
+        "dense_policy": policy,
+        "transit_no_answer_diagnostic": transit,
         "citations": citations,
         "thresholds": {
             **asdict(thresholds),

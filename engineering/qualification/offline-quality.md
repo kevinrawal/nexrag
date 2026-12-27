@@ -19,47 +19,69 @@ replaced with newer revisions. `relevant_ids` use stable `logical-id@revision`
 labels. The runner ingests the first revision and applies later revisions through
 `NexRAG.update`, then maps SDK evidence back to those fixture labels.
 
-Run the report from the repository root:
+The four calibration queries and four supplemental transit questions are
+outside the 18-case gate. Custom fixtures need a nonempty `dense_calibration`
+list of no-answer cases. The additional `transit_no_answer` list is optional.
+IDs and tokenized queries must be distinct across all sets.
+
+## Reproduce
 
 ```sh
-uv run python engineering/qualification/offline_quality.py
+uv run --frozen --extra indexed python engineering/qualification/offline_quality.py
+uv run --frozen --extra dev python -m pytest tests/unit/test_offline_quality.py
 ```
 
-The command exits 1 when any strategy misses a configured gate. With this
-fixture, `exact-hybrid` intentionally exits as a gate failure because it returns
-neighbors for both no-answer cases; BM25 and exact lexical pass.
+The report prints JSON and exits 1 if any gate fails, as expected here.
+Use `--top-k 1` or `--fixture PATH` for other experiments. Each row records
+expected labels and ranked hits with revision, passage position and score.
+An invalid observation has null hits and contributes to the invalid rate.
+An empty list is a valid abstention. Scores are specific to each strategy.
 
-Use `--top-k 1` or `--fixture PATH` to repeat at another cutoff or with a
-compatible fixture. JSON includes per-case and aggregate recall, correct
-abstention, invalid retrieval rate, measured p95, cost, and threshold failures.
-The compared paths are local FTS5 BM25 (`retrieve`), the SDK exact lexical
-strategy, and exact hybrid ranking using the included `quality-hash-v1` encoder.
-That encoder has 128 signed hashed unigram/bigram dimensions, uses Python regex
-tokenization `[a-z0-9]+`, and is a deterministic API-path probe rather than a
-semantic model. It does not stand in for a production embedding model or its
-tokenizer.
+## Results at k=5
 
-At `top_k=5`, the observed run returned BM25 recall 1.0, abstention 1.0, invalid
-rate 0; exact lexical recall 1.0, abstention 1.0, invalid rate 0; exact hybrid
-recall 1.0, abstention 0, invalid rate 0. The dense branch returns nearest
-neighbors for the deliberately unanswerable queries, so hybrid fails the
-abstention threshold. All strategies cost $0.00 because the run is local and
-makes no provider calls. Citation support was 0.4 over five usable judgments:
-two claims were supported and three cited-but-unsupported claims were rejected,
-including one zero-overlap claim citing two passages. Two additional judge cases
-were reported invalid separately (one raised, one returned a non-boolean).
-Thresholds are fixture regression targets; the known judge-failure demonstrations
-intentionally remain in the report.
+| Strategy | Recall | No-answer accuracy | False abstentions / 16 | Decision |
+| --- | ---: | ---: | ---: | --- |
+| BM25 | 1 | 1 | 0 | Go |
+| Exact lexical | 1 | 1 | 0 | Go |
+| Exact hybrid | 1 | 0 | 0 | No-go |
+| Indexed lexical | 1 | 1 | 0 | Go |
+| Indexed dense | 0.875 | 0 | 0 | No-go |
+| Indexed dense with host policy | 0.625 | 1 | 6 | No-go |
 
-The printed p95 is diagnostic only. It depends on the host, Python, filesystem,
-warmup and contention, and is not gated by this fixture. Latency must be measured
-on a warmed representative deployment before setting a production budget. The
-fixture does not qualify remote providers, model-specific token budgets, semantic
-entailment, access-control filtering, or a published/indexed retrieval path.
-Provider cost is unknown here because no provider call is made. The indexed
-benchmark and publication behavior remain separate qualification work.
+All strategies had zero invalid retrievals and $0 provider spend. Indexed
+lexical uses SQLite FTS5. The runner builds the dense index after the last
+revision. Indexed dense returned five neighbors for both unanswerable
+questions. The top hits were `payments@r2` (0.181568) for `unknown-planet`
+and `holiday@r1` (0.072739) for `unknown-medical`.
 
-This fixture contract is independent of storage identifiers and can be reused by
-an indexed harness: preserve the `logical-id@revision` labels and compare each
-backend's returned evidence to the same `relevant_ids`. Do not use runtime
-latencies from this small fixture to rank backends.
+The cutoff of 0.249136 (rounded, from `cal-parking`) rejected both but
+also suppressed relevant results for `failed-signals`, `dogs`,
+`reserved-seat` and `payment-current`. It rejected two other answerable
+queries, `bike-alias` and `engineering-work`, where raw dense already
+missed the relevant document. The policy fails the recall gate.
+
+### Additional diagnostic after evaluation
+
+All three indexed variants abstained on **0 of 4** in-domain questions
+about missing facts. Dense top scores were 0.265144 for fare price,
+0.425922 for the refund deadline, 0.407407 for rack capacity and 0.367065
+for shuttle frequency. Each retrieved a related passage without the
+requested fact. The two off-topic results do not generalize. This subgroup
+is reported separately in `transit_no_answer_diagnostic` and did not change
+the cutoff or gates. The lexical go decision applies only to the original
+fixture. None of these paths demonstrated reliable no-answer handling.
+
+## Interpretation
+
+The host policy is confined to this script. Dense scores measure vector
+similarity and cannot establish answerability. The local `quality-hash-v1`
+encoder hashes signed unigrams and bigrams into 128 dimensions using
+Python regex `[a-z0-9]+`. This probe does not qualify a trained encoder,
+remote providers, production token budgets or provider prices. The printed
+p95 includes local query and reporting overhead and is diagnostic only.
+
+Citation support is independent of retrieval. The substring judge
+supported two of five claims (0.4), rejecting three cited-but-unsupported
+claims including a zero-overlap claim with two passages. One judge
+exception and one non-boolean judgment were reported separately as invalid.
+This checks the fixture labels without evaluating semantic entailment.
