@@ -1,5 +1,17 @@
 # Offline retrieval and citation quality
 
+## Predeclared indexed experiment (#143)
+
+Keep the existing 18 evaluation queries and fixture gates fixed at k=5.
+Require recall >= 0.8, no-answer accuracy 1.0, invalid rate <= 0.05,
+provider spend <= $0 and separate citation support >= 0.4. Report all
+answerable queries left empty (false abstentions) as recall losses.
+For a host-only policy, take the maximum top-1 indexed dense score on the
+four separate no-answer queries in `dense_calibration`. Keep the entire
+top-k list only if its best score strictly exceeds that cutoff. Fail
+calibration if any example lacks a valid scored result. This is the lowest
+strict cutoff rejecting all observed negatives. Do not tune on evaluation.
+
 `examples/quality_corpus.json` is a small redistributable mixed workload: 18
 queries over 18 logical transit documents (20 revisions), including aliases,
 overlapping evidence, two deliberately unanswerable questions, and two documents
