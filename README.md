@@ -55,6 +55,7 @@ The example prints `[timetable] The Paris train leaves daily.`. To try your own 
 - Create a local configuration with `nexrag-v1 init`. Run `nexrag-v1 doctor` to inspect the available capabilities.
 - Route text, Markdown, PDF and host parsers through the [structured ingestion API](examples/structured_ingestion.md).
 - [Recover interrupted SQLite writes](examples/durable_retrieval.md) and inspect receipts.
+- Preview the upcoming 1.1.0 feature for [reusing passage vectors in a public SQLite catalog](examples/sqlite_vector_reuse.md).
 - Bind a [host scope and policy](examples/access_policy.md) when operating on protected collections.
 - Compare [lexical, dense and hybrid retrieval](examples/hybrid_retrieval.md). Use an injected provider for [cited generation](examples/generation.md).
 - Set [runtime limits and quotas](examples/runtime_controls.md) and [evaluate retrieval quality](examples/evaluation.md).

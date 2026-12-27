@@ -263,7 +263,9 @@ First public release. Full naive RAG pipeline — ingest a document, query it, g
 
 ## [Unreleased]
 
-Nothing yet.
+### Added
+
+- Opt-in passage-vector reuse for exact dense and hybrid searches in managed public SQLite catalogs. See the [offline example](examples/sqlite_vector_reuse.md) and [qualification report](engineering/qualification/vector-reuse.md). This feature is for the upcoming 1.1.0 release; install instructions continue to target the published 1.0.0 release until 1.1.0 is available.
 
 ---
 
