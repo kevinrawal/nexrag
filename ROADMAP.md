@@ -2,7 +2,7 @@
 
 [Product direction](engineering/product-direction.md) · [Approved architecture](engineering/architecture/README.md) · [Acceptance tests](engineering/architecture/verification.md) · [GitHub milestones](https://github.com/kevinrawal/nexrag/milestones)
 
-**Release status** — [1.0.0 is published](https://github.com/kevinrawal/nexrag/releases/tag/v1.0.0). Import `NexRAG` and `AsyncNexRAG` from `nexrag`. The milestones below record the original delivery plan and acceptance criteria. See the [developer guide](https://nexrag-docs.vercel.app/v1.html) for shipped capabilities and [After stable](#after-stable) for future directions.
+**Release status** — [1.1.0 is published](https://github.com/kevinrawal/nexrag/releases/tag/v1.1.0). Import `NexRAG` and `AsyncNexRAG` from `nexrag`. The milestones below record the original delivery plan and acceptance criteria. See the [developer guide](https://nexrag-docs.vercel.app/v1.html) for shipped capabilities and [After stable](#after-stable) for future directions.
 
 ## Delivery sequence
 

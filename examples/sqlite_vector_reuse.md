@@ -2,13 +2,12 @@
 
 `SQLiteVectorProfile` opts a managed, file-backed NexRAG SQLite catalog into reuse of unchanged passage vectors during `search_exact()`. This can avoid repeated passage encoding after warmup and across process restarts. It does not promise faster wall-clock search: SQLite lookup and validation add work, and the result depends on encoder cost, dimensions and catalog size.
 
-> **Upcoming 1.1.0 preview:** this API is not in the published 1.0.0 package. Follow the install note below until 1.1.0 is published.
-
 ## Run the offline demonstration
 
-Use the checkout (or an installation containing this example) with Python 3.12 or later:
+From the checkout, use Python 3.12 or later and install NexRAG 1.1.0:
 
 ```bash
+python -m pip install nexrag==1.1.0
 python examples/sqlite_vector_reuse.py
 ```
 
@@ -47,8 +46,6 @@ The SQLite catalog stores additional vector rows, so disk use grows with the num
 
 ## Compatibility and measured limits
 
-The qualification report verified that the published NexRAG 1.0.0 wheel seeded a catalog, a development candidate populated its vector table, and the published 1.0.0 wheel later reopened, searched, and updated that candidate-populated catalog. The development candidate then re-encoded the revised passage and reused unchanged vectors after process restart. The candidate's release version was not established by that report, so this evidence does not claim a tested 1.0.0/1.1.0 release pair.
+In the [1.1.0 release qualification](https://github.com/kevinrawal/nexrag/pull/130), a published 1.0.0 wheel seeded a catalog, the 1.1.0 wheel populated its vector table, and the 1.0.0 wheel later reopened, searched, and updated it. The 1.1.0 wheel re-encoded the revised passage and reused its vector after restarting.
 
 Across 27 synthetic benchmark scenarios, exact retrieval outputs matched the baseline. At 1,000 passages, cold dense and hybrid searches made 1,001 encoder calls; a warm search made one query-encoder call. Yet warm latency increased in the reported run because the cheap synthetic encoder made SQLite work dominant. This demonstrates avoided passage encoding, not guaranteed latency savings. Hardware, encoder cost, vector dimensions and workload affect wall time and disk use. See the [qualification report](../engineering/qualification/vector-reuse.md) for results and reproduction details.
-
-Until 1.1.0 is published, install the supported release with `pip install nexrag==1.0.0`; that version does not include this opt-in API. The changelog records the pending 1.1.0 feature.
