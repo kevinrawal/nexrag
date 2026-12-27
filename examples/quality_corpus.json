@@ -22,6 +22,18 @@
     {"id":"nightbus","revision":"r2","text":"Release notes, Harbor East. Updated guidance for night bus. Board at the signed Riverside loop after 22:00. Supersedes edition 3."},
     {"id":"payments","revision":"r2","text":"Release notes, Poplar Pier. Updated guidance for payment outage. Print a paper ticket only when the reader is offline. Supersedes edition 2."}
   ],
+  "dense_calibration": [
+    {"id":"cal-weather","query":"hurricane forecast this weekend","relevant_ids":[]},
+    {"id":"cal-parking","query":"overnight parking fees","relevant_ids":[]},
+    {"id":"cal-museum","query":"museum opening times","relevant_ids":[]},
+    {"id":"cal-wifi","query":"wireless internet password","relevant_ids":[]}
+  ],
+  "transit_no_answer": [
+    {"id":"fare-price","query":"What is the night bus fare at Harbor East?","relevant_ids":[]},
+    {"id":"refund-deadline","query":"How many days do I have to submit fare refund requests at Cedar Square?","relevant_ids":[]},
+    {"id":"rack-capacity","query":"How many bicycles fit in the racks behind the rear door at Alder Wharf?","relevant_ids":[]},
+    {"id":"airport-frequency","query":"How often does the shuttle outside arrivals at Beacon Gate run?","relevant_ids":[]}
+  ],
   "cases": [
     {"id":"bike-alias","query":"folding bikes where racks","relevant_ids":["bicycle@r1"]},
     {"id":"lift-access","query":"step-free boarding wheelchair lift assistance","relevant_ids":["access@r1","accessibility-faq@r1"]},
