@@ -46,10 +46,17 @@ def _numpy() -> ModuleType:
         raise CapabilityError("Install nexrag[indexed] for dense indexing.") from exc
 
 
+class _EncoderFailure(Exception):
+    """Keep caller I/O failures distinct from index storage failures."""
+
+
 def _encode(encoder: Encoder, profile: SQLiteIndexProfile, text: str) -> tuple[float, ...]:
     if encoder.revision != profile.revision:
         raise ValueError("Encoder revision must match the index profile.")
-    vector = encoder.encode(text)
+    try:
+        vector = encoder.encode(text)
+    except (OSError, sqlite3.Error, CatalogError) as exc:
+        raise _EncoderFailure from exc
     if encoder.revision != profile.revision:
         raise ValueError("Encoder revision changed.")
     if type(vector) is not tuple or len(vector) != profile.dimensions:
@@ -90,9 +97,12 @@ def _stamp(path: Path) -> tuple[int, int, int]:
 def _available() -> Iterator[None]:
     try:
         yield
+    except _EncoderFailure as exc:
+        assert exc.__cause__ is not None
+        raise exc.__cause__ from None
+    except IndexUnavailable:
+        raise
     except (OSError, sqlite3.Error, CatalogError) as exc:
-        if isinstance(exc, IndexUnavailable):
-            raise
         raise IndexUnavailable("Index storage unavailable or busy.") from exc
 
 
@@ -175,6 +185,8 @@ class SQLiteIndex:
                     expected.update(_digest(row))
                 if expected.digest() != membership.digest():
                     raise IndexUnavailable("Index membership changed.")
+            if encoder.revision != self._profile.revision:
+                raise ValueError("Encoder revision changed.")
             _checkpoint("validated")
             with self._catalog._transaction(write=True) as db:
                 _checkpoint("locked")
@@ -279,6 +291,8 @@ class SQLiteIndex:
                 order = np.argsort(-scores[contenders], kind="stable")[:top_k]
                 winners = [(int(eligible[i]), float(scores[i])) for i in contenders[order]]
             _checkpoint("ranked")
+            if encoder.revision != self._profile.revision:
+                raise ValueError("Encoder revision must match the index profile.")
             with self._catalog._transaction(write=True) as db:
                 if (
                     self._manifest(db) != (index.generation, index.membership, index.checksum)
