@@ -51,7 +51,10 @@ def test_indexed_scores_and_held_out_policy(quality_report: dict[str, Any]) -> N
     dense = strategies["indexed-dense"]
     filtered = strategies["indexed-dense-policy"]
     assert dense["invalid_rate"] == lexical["invalid_rate"] == filtered["invalid_rate"] == 0
-    assert dense["recall_at_k"] == 0.875
+    # The final three places for engineering-work come from seven zero-score ties.
+    engineering = next(row for row in dense["rows"] if row["case_id"] == "engineering-work")
+    assert [hit["score"] for hit in engineering["hits"][2:]] == [0.0] * 3
+    assert dense["recall_at_k"] == (14 + engineering["recall"]) / 16
     assert dense["abstention_accuracy"] == 0
     assert dense["failures"] == ("abstention_accuracy",)
     raw = {row["case_id"]: row["hits"] for row in dense["rows"]}
@@ -83,6 +86,26 @@ def test_indexed_scores_and_held_out_policy(quality_report: dict[str, Any]) -> N
         assert len(diagnostic["rows"]) == 4
         assert diagnostic["abstention_accuracy"] == diagnostic["invalid_rate"] == 0
         assert "failures" not in diagnostic
+
+
+def test_legacy_fixture_skips_index(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = load_fixture(FIXTURE)
+    data.pop("dense_calibration")
+    data.pop("transit_no_answer")
+    data["cases"] = [data["cases"][0], data["cases"][-1]]
+    monkeypatch.setattr("engineering.qualification.offline_quality.NexRAG.build_index", None)
+    result = run(data, top_k=5)
+    assert set(result["retrieval"]) == {"bm25", "exact-lexical", "exact-hybrid"}
+    assert result["dense_policy"] is None
+    assert result["citations"]["evaluated"] == 5
+
+
+@pytest.mark.parametrize("calibration", [[], None])
+def test_explicit_calibration_must_be_nonempty(calibration: object) -> None:
+    data = load_fixture(FIXTURE)
+    data["dense_calibration"] = calibration
+    with pytest.raises(ValueError, match="nonempty"):
+        run(data, top_k=5)
 
 
 def test_calibration_rejects_query_overlap() -> None:

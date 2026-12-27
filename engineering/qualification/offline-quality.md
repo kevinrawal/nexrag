@@ -20,8 +20,11 @@ labels. The runner ingests the first revision and applies later revisions throug
 `NexRAG.update`, then maps SDK evidence back to those fixture labels.
 
 The four calibration queries and four supplemental transit questions are
-outside the 18-case gate. Custom fixtures need a nonempty `dense_calibration`
-list of no-answer cases. The additional `transit_no_answer` list is optional.
+outside the 18-case gate. Version 1 fixtures without `dense_calibration`
+still run BM25, exact lexical, exact hybrid and citation checks without
+NumPy. They report `dense_policy` as null. To include the indexed paths,
+provide a nonempty `dense_calibration` list of no-answer cases and install
+the indexed extra. The additional `transit_no_answer` list is optional.
 IDs and tokenized queries must be distinct across all sets.
 
 ## Reproduce
@@ -45,7 +48,7 @@ An empty list is a valid abstention. Scores are specific to each strategy.
 | Exact lexical | 1 | 1 | 0 | Go |
 | Exact hybrid | 1 | 0 | 0 | No-go |
 | Indexed lexical | 1 | 1 | 0 | Go |
-| Indexed dense | 0.875 | 0 | 0 | No-go |
+| Indexed dense | 0.875 or 0.9375 | 0 | 0 | No-go |
 | Indexed dense with host policy | 0.625 | 1 | 6 | No-go |
 
 All strategies had zero invalid retrievals and $0 provider spend. Indexed
@@ -54,11 +57,17 @@ revision. Indexed dense returned five neighbors for both unanswerable
 questions. The top hits were `payments@r2` (0.181568) for `unknown-planet`
 and `holiday@r1` (0.072739) for `unknown-medical`.
 
+Raw dense recall was 0.875 on the first run and 0.9375 on a repeat.
+For `engineering-work`, two scores are positive and seven tie at zero,
+including `maintenance@r1`. The SDK breaks ties in catalog order by
+generated document ID, so that passage can enter or miss the last three
+slots. The report preserves the actual top five. Neither decision changes.
+
 The cutoff of 0.249136 (rounded, from `cal-parking`) rejected both but
 also suppressed relevant results for `failed-signals`, `dogs`,
-`reserved-seat` and `payment-current`. It rejected two other answerable
-queries, `bike-alias` and `engineering-work`, where raw dense already
-missed the relevant document. The policy fails the recall gate.
+`reserved-seat` and `payment-current`. It also rejected `bike-alias`
+(already missed by raw dense) and `engineering-work` (the boundary tie).
+The policy fails the recall gate.
 
 ### Additional diagnostic after evaluation
 

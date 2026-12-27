@@ -101,11 +101,12 @@ def _citation_metrics(data: dict[str, Any], evidence_by_ref: dict[str, Any]) -> 
 
 def _calibrate(engine: NexRAG, encoder: HashEncoder, data: dict[str, Any]) -> dict[str, Any]:
     calibration = data["dense_calibration"]
+    if not isinstance(calibration, list) or not calibration:
+        raise ValueError("Expected a nonempty list for dense calibration.")
     negatives = [*calibration, *data.get("transit_no_answer", [])]
     examples = [*negatives, *data["cases"]]
     if (
-        not calibration
-        or any(item["relevant_ids"] != [] for item in negatives)
+        any(item["relevant_ids"] != [] for item in negatives)
         or len({item["id"] for item in examples}) != len(examples)
         or len({tuple(TOKEN.findall(item["query"].lower())) for item in examples}) != len(examples)
     ):
@@ -132,11 +133,16 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
     )
     labels: dict[tuple[str, str], str] = {}
     evidence_by_ref: dict[str, Any] = {}
+    profile = (
+        SQLiteIndexProfile("quality", HashEncoder.revision, DIMENSIONS)
+        if "dense_calibration" in data
+        else None
+    )
     with (
         tempfile.TemporaryDirectory(prefix="nexrag-quality-") as scratch,
         NexRAG(
             database=Path(scratch) / "catalog.db",
-            index_profile=SQLiteIndexProfile("quality", HashEncoder.revision, DIMENSIONS),
+            index_profile=profile,
         ) as engine,
     ):
         receipts: dict[str, tuple[str, str]] = {}
@@ -194,8 +200,12 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
                 evidence_by_ref[ref] = match
 
         encoder = HashEncoder()
-        engine.build_index(encoder)
-        policy = _calibrate(engine, encoder, data)
+        policy = None
+        indexed: tuple[str, ...] = ()
+        if profile is not None:
+            engine.build_index(encoder)
+            policy = _calibrate(engine, encoder, data)
+            indexed = ("indexed-lexical", "indexed-dense", "indexed-dense-policy")
 
         def measure(strategy: str, cases: tuple[Case, ...], *, gate: bool) -> dict[str, Any]:
             hits: dict[str, list[dict[str, Any]]] = {}
@@ -234,6 +244,7 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
                 evidence = tuple(evidence_items)
                 if (
                     selected_strategy == "indexed-dense-policy"
+                    and policy is not None
                     and evidence
                     and evidence[0].score <= policy["cutoff"]
                 ):
@@ -273,7 +284,6 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
                 summary["failures"] = thresholds.failures(report)
             return summary
 
-        indexed = ("indexed-lexical", "indexed-dense", "indexed-dense-policy")
         reports = {
             name: measure(name, cases, gate=True)
             for name in ("bm25", "exact-lexical", "exact-hybrid", *indexed)
