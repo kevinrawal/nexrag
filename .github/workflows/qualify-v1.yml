@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - ".github/workflows/qualify-v1.yml"
+      - "tests/unit/test_v1_vector_qualification.py"
 
 permissions:
   contents: read
@@ -123,3 +124,9 @@ jobs:
           "$runtime" -I -c "from nexrag import NexRAG; engine = NexRAG(); engine.close()"
           "$runtime" examples/offline_retrieval.py
           "$runtime" examples/durable_retrieval.py
+
+          runtime="$PWD/$runtime"
+          qualification_dir="$(mktemp -d)"
+          cp tests/unit/test_v1_vector_qualification.py "$qualification_dir/"
+          cd "$qualification_dir"
+          "$runtime" -I -m pytest -v --import-mode=importlib test_v1_vector_qualification.py
