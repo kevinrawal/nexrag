@@ -149,6 +149,7 @@ def visibility(index, key, first, second):
 
 def measure(index, queries, expected, region):
     samples, recalls, ordered = [], [], 0
+    first_mismatch = None
     index.search(queries[0], region)
     for query, truth in zip(queries, expected, strict=True):
         start = perf_counter_ns()
@@ -159,12 +160,15 @@ def measure(index, queries, expected, region):
         if region is not None and any(key % REGIONS != region for key in hits):
             raise AssertionError("filter violation")
         ordered += hits == truth
+        if hits != truth and first_mismatch is None:
+            first_mismatch = {"expected": truth, "actual": hits}
         if truth:
             recalls.append(len(set(hits).intersection(truth)) / len(truth))
     return {
         **timing(samples),
         "recall_at_10": mean(recalls) if recalls else None,
         "ordered_matches": ordered,
+        "first_mismatch": first_mismatch,
         "samples": len(samples),
     }
 
@@ -182,6 +186,7 @@ def run(size, root, db):
     ids = np.arange(size)
     topics = ids // REGIONS % TOPICS
     topics[:REGIONS] = TIE
+    topics[3 : 16 * REGIONS : REGIONS] = TIE  # Exceed K within a single partition.
     start = perf_counter_ns()
     centers = np.random.default_rng(SEED).standard_normal((TOPICS + 3, DIM), dtype=np.float32)
     vectors = encode(centers, topics, SEED + 1)
@@ -219,16 +224,13 @@ def run(size, root, db):
         ("all", None, range(TOPICS)),
         ("region", 3, range(TOPICS)),
         ("ties", None, [TIE] * 20),
+        ("cutoff", 3, [TIE] * 20),
         ("empty", REGIONS, range(20)),
+        ("mixed", None, None),
     ):
         eligible = ids if region is None else ids[ids % REGIONS == region]
-        # Equal length, one literal term. BM25 increases with frequency, then ID breaks ties.
-        by_frequency = np.concatenate((eligible[eligible % 3 == 0], eligible[eligible % 3 != 0]))
-        if name == "ties":
-            by_frequency = eligible
-        lexical = [by_frequency[topics[by_frequency] == term][:K].tolist() for term in terms]
         selected = vectors if region is None else vectors[eligible]
-        dense_queries = [queries[t] for t in terms]
+        dense_queries = mixed if terms is None else [queries[t] for t in terms]
         # Full scan on unit vectors. Include all cutoff ties before sorting by score and ID.
         scan_times, exact = [], []
         for query in dense_queries:
@@ -242,14 +244,17 @@ def run(size, root, db):
         cases[name] = {
             "eligible": len(eligible),
             "scan": timing(scan_times),
-            "fts": measure(fts, terms, lexical, region),
             "ann": measure(ann, dense_queries, exact, region),
         }
+        if terms is None:
+            continue  # No lexical query analogue for interpolated vectors.
+        # Fixed length, single term. BM25 increases with frequency, then ID breaks ties.
+        repeated = (eligible % 3 == 0) & (topics[eligible] != TIE)
+        by_frequency = np.concatenate((eligible[repeated], eligible[~repeated]))
+        lexical = [by_frequency[topics[by_frequency] == term][:K].tolist() for term in terms]
+        cases[name]["fts"] = measure(fts, terms, lexical, region)
         if cases[name]["fts"]["ordered_matches"] != len(terms):
             raise AssertionError("FTS oracle disagreement")
-    # No lexical query analogue for an interpolated vector.
-    mixed_truth = [np.argsort(-(vectors @ q), kind="stable")[:K].tolist() for q in mixed]
-    cases["mixed"] = {"eligible": size, "ann": measure(ann, mixed, mixed_truth, None)}
     report["visibility_ms"] = {
         "fts": visibility(fts, size, TIE + 1, TIE + 2),
         "ann": visibility(ann, size, queries[-2], queries[-1]),

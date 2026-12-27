@@ -8,9 +8,11 @@ Keep the [bounded exact API](../../examples/benchmark_exact.md) and its
 capacity checks unchanged. Neither its lexical scoring nor its per-request
 document encoding is the baseline timed here.
 
-At 100k the graph cut full dense p95 from 5.96 to 2.64 ms against an
-already encoded in-memory scan, but took 19 s to build. At 10k the scan
-won by over 4x at p95. A filtered 100k query saved only 0.12 ms at p95.
+At 100k the graph cut full dense p95 from 7.07 to 4.63 ms against an
+already encoded in-memory scan and mixed p95 from 6.86 to 3.33 ms, but
+took 18.5 s to build. At 10k the scan won on both workloads. The graph
+failed the filtered cutoff tie probe at both sizes. Keep this profile
+experimental until it can preserve the required ID ordering.
 Do not assume a size crossover between these two points. Consider ANN
 only where repeated target-host measurements beat a vectorized scan by
 at least 25% at p95 on the intended query mix, recall@10 is at least
@@ -32,7 +34,8 @@ uv run --python 3.12 engineering/qualification/indexed.py 100000
 
 [The workload](indexed.py) emits JSON. Seed 123 generates six-token public
 timetable passages, one per head, 100 routes and eight regions (ID modulo
-eight). IDs 0 through 7 share a separate route, text and vector. Every third
+eight). IDs 0 through 7 and the first 16 IDs in region 3
+share a separate route, text and vector (23 unique IDs in total). Every third
 ordinary ID repeats its route. The FTS5 control mirrors the catalog's
 literal MATCH, passage/head joins and rank ordering with integer keys and
 one position. Region equality applies before LIMIT, with global BM25
@@ -43,7 +46,7 @@ Synthetic 96-dimensional float32 unit vectors use Gaussian route centers
 plus independent noise (scale 0.8). Mixed queries normalize sums of adjacent
 query pairs. Dense truth exhaustively scores eligible vectors by dot product
 with ID tie breaks. Scan timings include top-k selection on preselected
-arrays. Mixed truth uses full sorting and is excluded from scan timings.
+arrays. Mixed queries use the same timed top-k scan.
 USearch uses cosine, connectivity 16, build/search expansions 128/96 and
 one thread. Each eligible region returns up to ten neighbors, merged by
 distance then ID. Region 3 selects one eighth of the rows. Region 8 selects
@@ -55,34 +58,45 @@ arbitrary or overlapping grants.
 Windows 11 build 26300, Python 3.12.1, SQLite 3.43.1, NumPy 2.4.6,
 USearch 2.26.6. Times in ms are median / nearest-rank p95. Each index
 gets one warm-up per case. All, region and mixed use 100 distinct queries
-each. Ties repeats one query 20 times and empty uses 20 routes. Queries
+each. Ties (all regions) and cutoff (region 3) each repeat the
+same tie query 20 times. Empty uses 20 routes. Queries
 return IDs only. No SDK, payload reads, policy, remote calls or encoder time
 is included in index timings.
 
 | Rows | Case | FTS5 | Dense scan | HNSW | HNSW recall@10 |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 10k | All | .206 / .228 | .196 / .322 | 1.179 / 1.338 | 1 |
-| 10k | Region | .146 / .229 | .026 / .060 | .079 / .096 | 1 |
-| 10k | Ties | .118 / .132 | .193 / .327 | 1.183 / 1.629 | 1 |
-| 10k | Empty | .117 / .149 | .008 / .010 | .001 / .001 | n/a |
-| 10k | Mixed | - | - | 1.221 / 1.685 | 1 |
-| 100k | All | 1.252 / 1.548 | 3.468 / 5.962 | 2.218 / 2.638 | 1 |
-| 100k | Region | 1.201 / 1.693 | .608 / .780 | .474 / .664 | 1 |
-| 100k | Ties | .207 / .424 | 6.200 / 10.316 | 4.433 / 5.002 | 1 |
-| 100k | Empty | .545 / .754 | .008 / .020 | .001 / .001 | n/a |
-| 100k | Mixed | - | - | 2.506 / 4.076 | .971 |
+| 10k | All | 0.271 / 0.647 | 0.564 / 1.089 | 1.413 / 2.143 | 1.0 |
+| 10k | Region | 0.209 / 0.499 | 0.035 / 0.054 | 0.088 / 0.142 | 1.0 |
+| 10k | Ties | 0.147 / 0.232 | 0.511 / 1.283 | 1.322 / 1.576 | 0.7 |
+| 10k | Cutoff | 0.132 / 0.180 | 0.025 / 0.030 | 0.060 / 0.072 | 0.4 |
+| 10k | Empty | 0.116 / 0.138 | 0.007 / 0.010 | 0.001 / 0.001 | n/a |
+| 10k | Mixed | - | 0.267 / 0.518 | 2.071 / 3.476 | 1.0 |
+| 100k | All | 1.225 / 1.938 | 3.585 / 7.067 | 2.578 / 4.634 | 1.0 |
+| 100k | Region | 0.972 / 2.064 | 0.330 / 0.726 | 0.139 / 0.220 | 1.0 |
+| 100k | Ties | 0.153 / 0.171 | 3.618 / 6.835 | 3.097 / 4.378 | 1.0 |
+| 100k | Cutoff | 0.163 / 0.354 | 0.332 / 0.476 | 0.089 / 0.107 | 0.9 |
+| 100k | Empty | 0.354 / 0.419 | 0.008 / 0.011 | 0.001 / 0.001 | n/a |
+| 100k | Mixed | - | 4.641 / 6.864 | 2.491 / 3.335 | 0.971 |
 
 Recall averages ID overlap divided by the available exact top-k count
-per nonempty query. FTS5 matched every ordered oracle list (including
-eight tied hits and empty lists). HNSW matched 85 of 100 mixed lists
-at 100k and every other list. Synthetic recall measures approximation,
-not relevance. Hardware, caches, native builds and graph construction
-can change results.
+per nonempty query. FTS5 matched every ordered list including empties.
+HNSW matched 85 of 100 mixed lists at 100k. It missed the ID oracle on
+all 20 cutoff repeats at both sizes and all 20 global tie repeats at 10k.
+Every other list matched. JSON includes the first disagreement per case.
+
+For example, the cutoff oracle selects IDs 3, 11, 19, 27, 35, 43, 51,
+59, 67 and 75. At 100k HNSW returned 83 instead of 27. At 10k it omitted
+the first six and included 83, 91, 99, 107, 115 and 123. All have the same
+score. Sorting ten returned IDs cannot recover excluded members. Test
+explicit tie-group expansion or an authorized exhaustive fallback before
+promotion. Oversampling alone gives no guarantee. Synthetic recall measures
+approximation, not relevance. Hardware, caches, native builds and graph
+construction can change results.
 
 | Rows | Document encoding ms | Single query encoding p50 / p95 ms | Build ms FTS / HNSW | Disk bytes FTS / HNSW | Process RSS MB fixture / +FTS / +HNSW |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 10k | 38.52 | .041 / .068 | 77 / 738 | 1,277,952 / 5,316,800 | 50.5 / 53.5 / 62.7 |
-| 100k | 192.36 | .042 / .063 | 816 / 19,198 | 13,799,424 / 53,259,488 | 87.5 / 90.0 / 157.7 |
+| 10k | 84.89 | .066 / .095 | 122 / 953 | 1,277,952 / 5,316,800 | 50.6 / 53.5 / 62.8 |
+| 100k | 199.89 | .043 / .067 | 727 / 18,487 | 13,799,424 / 53,259,488 | 87.5 / 90.1 / 157.8 |
 
 Encoding measures vector synthesis (103 single queries, separate mixing
 cost in JSON). RSS snapshots are cumulative after each build, including
@@ -93,8 +107,8 @@ payloads, manifests, scratch space, page caches and each worker.
 
 | Rows | FTS insert / replace / delete ms | HNSW insert / replace / delete ms |
 | ---: | ---: | ---: |
-| 10k | 5.69 / 6.18 / 5.24 | 1.75 / 2.70 / 1.30 |
-| 100k | 6.83 / 6.88 / 6.84 | 4.99 / 9.32 / 5.03 |
+| 10k | 14.01 / 6.90 / 8.05 | 2.27 / 4.01 / 1.94 |
+| 100k | 7.31 / 8.15 / 5.40 | 3.43 / 9.52 / 3.43 |
 
 Each is one elapsed observation from mutation start through immediate
 same-process search. A fresh key must rank first for its new probe and
