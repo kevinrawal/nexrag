@@ -6,6 +6,8 @@ on:
   pull_request:
     paths:
       - ".github/workflows/qualify-v1.yml"
+      - "engineering/qualification/installed_indexed_wheels.py"
+      - "tests/unit/test_v1_indexed_sdk.py"
       - "tests/unit/test_v1_vector_qualification.py"
 
 permissions:
@@ -130,3 +132,27 @@ jobs:
           cp tests/unit/test_v1_vector_qualification.py "$qualification_dir/"
           cd "$qualification_dir"
           "$runtime" -I -m pytest -v --import-mode=importlib test_v1_vector_qualification.py
+      - name: Rehearse installed indexed wheel upgrade and rollback
+        shell: bash
+        run: |
+          candidate=(dist/*.whl)
+          printf 'Candidate checkout %s\n' "$(git rev-parse HEAD)"
+          uv venv --python "${{ matrix.python }}" .wheel-indexed
+          uv venv --python "${{ matrix.python }}" .wheel-published
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python_path=Scripts/python.exe
+          else
+            python_path=bin/python
+          fi
+          uv pip install --only-binary numpy --python ".wheel-indexed/$python_path" \
+            "${candidate[0]}[indexed]" pytest
+          uv --no-config pip install --default-index https://pypi.org/simple --only-binary :all: \
+            --python ".wheel-published/$python_path" nexrag==1.1.0
+          qualification_dir="$(mktemp -d)"
+          cp tests/unit/test_v1_indexed_sdk.py "$qualification_dir/"
+          "$PWD/.wheel-indexed/$python_path" -I engineering/qualification/installed_indexed_wheels.py \
+            ".wheel-test/$python_path" ".wheel-indexed/$python_path" ".wheel-published/$python_path" \
+            "${candidate[0]}"
+          indexed_runtime="$PWD/.wheel-indexed/$python_path"
+          cd "$qualification_dir"
+          "$indexed_runtime" -I -m pytest -v --import-mode=importlib test_v1_indexed_sdk.py
