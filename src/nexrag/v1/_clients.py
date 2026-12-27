@@ -12,11 +12,13 @@ from contextvars import ContextVar
 from dataclasses import fields
 from pathlib import Path
 from types import TracebackType
-from typing import Any, Never, Self
+from typing import Any, Literal, Never, Self
 
 from nexrag.exceptions import NexRAGError
 
 from ._catalog import Catalog
+from ._index_types import IndexSnapshot, Region, SQLiteIndexProfile
+from ._indexed import SQLiteIndex
 from ._local import _MAX_DOCUMENT_CHARS, LocalEngine, _require_text
 from ._protection import Binding
 from ._vector_reuse import SQLiteVectorProfile
@@ -100,10 +102,16 @@ class AsyncNexRAG:
         cache: EvidenceCache | None = None,
         sessions: SessionStore | None = None,
         vector_profile: SQLiteVectorProfile | None = None,
+        index_profile: SQLiteIndexProfile | None = None,
     ) -> None:
         self._pid = os.getpid()
         if vector_profile is not None and (database is None or str(database) == ":memory:"):
             raise CapabilityError("Vector reuse requires a public SQLite file.")
+        if index_profile is not None:
+            if type(index_profile) is not SQLiteIndexProfile:
+                raise CapabilityError("Supply a SQLite index profile.")
+            if database is None or str(database) == ":memory:":
+                raise CapabilityError("Indexed retrieval requires a public SQLite file.")
         if database is not None and str(database) in ("", ":memory:"):
             raise ValueError("database must be a local filename.")
         self._protection: Binding | None = None
@@ -118,8 +126,12 @@ class AsyncNexRAG:
                 raise CapabilityError("Protected use requires a database, scope and policy.")
             if vector_profile is not None:
                 raise CapabilityError("Vector reuse requires a public SQLite file.")
+            if index_profile is not None:
+                raise CapabilityError("Indexed retrieval requires a public SQLite file.")
             self._protection = Binding(scope, policy, dedicated, cache, sessions)
         self._vector_profile = vector_profile
+        self._index_profile = index_profile
+        self._index: SQLiteIndex | None = None
         self._limits = limits
         self._database = None if database is None else Path(database).absolute()
         self._binding = threading.Lock()
@@ -189,6 +201,7 @@ class AsyncNexRAG:
         async with self._serial:
             if isinstance(self._engine, LocalEngine):
                 await self._engine.aclose()
+            self._index = None
             self._engine = None
 
     async def aclose(self) -> None:
@@ -199,15 +212,25 @@ class AsyncNexRAG:
         await asyncio.shield(self._closing)
 
     async def ingest(
-        self, text: str, *, source: str | None = None, operation_key: str | None = None
+        self,
+        text: str,
+        *,
+        source: str | None = None,
+        operation_key: str | None = None,
+        region: Region | None = None,
     ) -> WriteReceipt:
-        """Index text as a new document. The source is a display label."""
+        """Index text, optionally assigning a region in the indexed profile."""
+        region_value = self._write_region(region)
         if self._database is not None:
             _key(operation_key)
         async with self._use("ingest") as engine:
             if isinstance(engine, Catalog):
                 return await _worker(
-                    engine.ingest, text, source=source, operation_key=_key(operation_key)
+                    engine.ingest,
+                    text,
+                    source=source,
+                    operation_key=_key(operation_key),
+                    region=region_value,
                 )
             _ephemeral(operation_key)
             return await engine.ingest(text, source=source)
@@ -219,11 +242,13 @@ class AsyncNexRAG:
         operation_key: str,
         parser: Parser | None = None,
         limits: ParseLimits | None = None,
+        region: Region | None = None,
     ) -> WriteReceipt:
         """Parse an explicit input off-loop before publishing all chunks together."""
         self._check_open()
         if self._database is None:
             raise CapabilityError("Structured sources require a file-backed database.")
+        region_value = self._write_region(region)
         key = _key(operation_key)
         requested = self._limits if limits is None else limits
         effective = ParseLimits(
@@ -240,7 +265,12 @@ class AsyncNexRAG:
             assert isinstance(engine, Catalog)
             chunks, digest = await _worker(_prepare_source, source, parser=parser, limits=effective)
             return await _worker(
-                engine.ingest_chunks, chunks, digest, source=source.source, operation_key=key
+                engine.ingest_chunks,
+                chunks,
+                digest,
+                source=source.source,
+                operation_key=key,
+                region=region_value,
             )
 
     async def ingest_batch(
@@ -274,8 +304,10 @@ class AsyncNexRAG:
         expected_revision: str,
         source: str | None = None,
         operation_key: str | None = None,
+        region: Region | None = None,
     ) -> WriteReceipt:
-        """Replace a document only if the expected revision is current."""
+        """Replace a document whose revision is current. None preserves the region."""
+        region_value = self._write_region(region)
         async with self._use("update", document_id) as engine:
             if isinstance(engine, Catalog):
                 return await _worker(
@@ -285,6 +317,7 @@ class AsyncNexRAG:
                     expected_revision=expected_revision,
                     source=source,
                     operation_key=_key(operation_key),
+                    region=region_value,
                 )
             _ephemeral(operation_key)
             if source is not None:
@@ -341,6 +374,70 @@ class AsyncNexRAG:
                 source=source,
                 top_k=top_k,
             )
+
+    def _require_index_profile(self) -> SQLiteIndexProfile:
+        self._check_open()
+        if self._index_profile is None:
+            raise CapabilityError("Indexed retrieval requires an explicit SQLite index profile.")
+        return self._index_profile
+
+    def _write_region(self, region: Region | None) -> int | None:
+        if region is None:
+            return None
+        self._require_index_profile()
+        if type(region) is not Region:
+            raise ValueError("Use Region to specify a region.")
+        return region.value
+
+    @asynccontextmanager
+    async def _use_index(self) -> AsyncIterator[SQLiteIndex]:
+        profile = self._require_index_profile()
+        async with self._use("retrieve") as engine:
+            assert isinstance(engine, Catalog)
+            if self._index is None:
+                self._index = SQLiteIndex(engine, profile)
+            yield self._index
+
+    async def build_index(self, encoder: Encoder) -> IndexSnapshot:
+        """Build and publish a dense generation for the current catalog."""
+        async with self._use_index() as index:
+            return await _worker(index.build, encoder)
+
+    async def search_indexed(
+        self,
+        query: str,
+        *,
+        strategy: Literal["dense", "lexical"] = "dense",
+        encoder: Encoder | None = None,
+        region: Region | None = None,
+        top_k: int = 5,
+    ) -> RankedResult:
+        """Search a current dense generation or use unfiltered SQLite FTS5."""
+        self._require_index_profile()
+        if strategy not in ("dense", "lexical"):
+            raise ValueError("Indexed strategy must be dense or lexical.")
+        if strategy == "lexical":
+            if region is not None:
+                raise ValueError("Lexical indexed search does not support a region.")
+            result = await self.retrieve(query, top_k=top_k)
+            ranks = tuple((rank, None) for rank, _ in enumerate(result.evidence, 1))
+            return RankedResult(result, ranks, top_k)
+        if encoder is None:
+            raise ValueError("Dense indexed search requires an encoder.")
+        if region is not None and type(region) is not Region:
+            raise ValueError("Use Region to specify a region.")
+        async with self._use_index() as index:
+            return await _worker(index.search, query, encoder=encoder, region=region, top_k=top_k)
+
+    async def cleanup_index(self) -> bool:
+        """Collect superseded generation files if no users are pinning them."""
+        async with self._use_index() as index:
+            return await _worker(index.cleanup)
+
+    async def reset_index_after_restore(self) -> None:
+        """Reset publication after restoring the catalog with all other clients offline."""
+        async with self._use_index() as index:
+            await _worker(index.reset_after_restore)
 
     async def purge_vectors(self) -> int:
         """Delete all stored vectors across profiles in this catalog."""
@@ -519,6 +616,7 @@ class NexRAG:
         cache: EvidenceCache | None = None,
         sessions: SessionStore | None = None,
         vector_profile: SQLiteVectorProfile | None = None,
+        index_profile: SQLiteIndexProfile | None = None,
     ) -> None:
         self._pid = os.getpid()
         self._serial = threading.Lock()
@@ -532,6 +630,7 @@ class NexRAG:
             cache=cache,
             sessions=sessions,
             vector_profile=vector_profile,
+            index_profile=index_profile,
         )
         self._thread: threading.Thread | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -599,11 +698,18 @@ class NexRAG:
                 self._thread = None
 
     def ingest(
-        self, text: str, *, source: str | None = None, operation_key: str | None = None
+        self,
+        text: str,
+        *,
+        source: str | None = None,
+        operation_key: str | None = None,
+        region: Region | None = None,
     ) -> WriteReceipt:
-        """Index text as a new document. The source is a display label."""
+        """Index text, optionally assigning a region in the indexed profile."""
         return self._call(
-            lambda: self._client.ingest(text, source=source, operation_key=operation_key)
+            lambda: self._client.ingest(
+                text, source=source, operation_key=operation_key, region=region
+            )
         )
 
     def ingest_source(
@@ -613,11 +719,12 @@ class NexRAG:
         operation_key: str,
         parser: Parser | None = None,
         limits: ParseLimits | None = None,
+        region: Region | None = None,
     ) -> WriteReceipt:
         """Parse an explicit input and publish a single durable document."""
         return self._call(
             lambda: self._client.ingest_source(
-                source, operation_key=operation_key, parser=parser, limits=limits
+                source, operation_key=operation_key, parser=parser, limits=limits, region=region
             )
         )
 
@@ -635,8 +742,9 @@ class NexRAG:
         expected_revision: str,
         source: str | None = None,
         operation_key: str | None = None,
+        region: Region | None = None,
     ) -> WriteReceipt:
-        """Replace a document only if the expected revision is current."""
+        """Replace a document whose revision is current. None preserves the region."""
         return self._call(
             lambda: self._client.update(
                 document_id,
@@ -644,6 +752,7 @@ class NexRAG:
                 expected_revision=expected_revision,
                 source=source,
                 operation_key=operation_key,
+                region=region,
             )
         )
 
@@ -684,6 +793,34 @@ class NexRAG:
                 top_k=top_k,
             )
         )
+
+    def build_index(self, encoder: Encoder) -> IndexSnapshot:
+        """Build and publish a dense generation for the current catalog."""
+        return self._call(lambda: self._client.build_index(encoder))
+
+    def search_indexed(
+        self,
+        query: str,
+        *,
+        strategy: Literal["dense", "lexical"] = "dense",
+        encoder: Encoder | None = None,
+        region: Region | None = None,
+        top_k: int = 5,
+    ) -> RankedResult:
+        """Search a current dense generation or use unfiltered SQLite FTS5."""
+        return self._call(
+            lambda: self._client.search_indexed(
+                query, strategy=strategy, encoder=encoder, region=region, top_k=top_k
+            )
+        )
+
+    def cleanup_index(self) -> bool:
+        """Collect superseded generation files if no users are pinning them."""
+        return self._call(self._client.cleanup_index)
+
+    def reset_index_after_restore(self) -> None:
+        """Reset publication after restoring the catalog with all other clients offline."""
+        self._call(self._client.reset_index_after_restore)
 
     def purge_vectors(self) -> int:
         """Delete all stored vectors across profiles in this catalog."""

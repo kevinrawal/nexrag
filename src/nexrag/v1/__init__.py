@@ -2,6 +2,7 @@
 
 from nexrag.exceptions import NexRAGError
 from nexrag.v1._clients import AsyncNexRAG, NexRAG
+from nexrag.v1._index_types import IndexSnapshot, IndexUnavailable, Region, SQLiteIndexProfile
 from nexrag.v1._vector_reuse import SQLiteVectorProfile, VectorStoreError
 from nexrag.v1.contracts import (
     CapabilityError,
@@ -64,11 +65,15 @@ __all__ = [
     "DocumentNotFoundError",
     "EngineClosedError",
     "Evidence",
+    "IndexSnapshot",
+    "IndexUnavailable",
     "NexRAG",
     "NexRAGError",
     "OperationConflictError",
+    "Region",
     "RetrievalResult",
     "RevisionConflictError",
+    "SQLiteIndexProfile",
     "SQLiteVectorProfile",
     "VectorStoreError",
     "WriteReceipt",

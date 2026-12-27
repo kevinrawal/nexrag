@@ -36,3 +36,5 @@ The optional table lives inside the same public catalog file. A publication appl
 `purge_vectors()` requires an explicit profile and deletes live vector rows across all profiles in the catalog. It returns the deleted row count and is awaitable on `AsyncNexRAG`. SQLite may retain data in free pages, journals and backups. An incompatible or corrupt cache or a storage failure raises `VectorStoreError`, and an invalid new embedding raises `ValueError`. Default clients and 1.0 clients can continue to use the same catalog.
 
 Run the offline demonstration with `uv run python examples/sqlite_vector_reuse.py`. It covers 1,000 passages, reuse in a fresh Python process, a replacement, a deletion, lexical search and purge.
+
+For the separate opt-in dense generation path and region equality, see [indexed retrieval with public SQLite](sqlite_indexed_retrieval.md).
