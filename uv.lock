@@ -1722,6 +1722,7 @@ cross-encoder = [
 ]
 dev = [
     { name = "mypy" },
+    { name = "numpy" },
     { name = "pre-commit" },
     { name = "pytest" },
     { name = "pytest-cov" },
@@ -1744,6 +1745,9 @@ html = [
 ]
 huggingface = [
     { name = "huggingface-hub" },
+]
+indexed = [
+    { name = "numpy" },
 ]
 observability = [
     { name = "opentelemetry-api" },
@@ -1811,6 +1815,7 @@ requires-dist = [
     { name = "nexrag", extras = ["groq"], marker = "extra == 'all-providers'" },
     { name = "nexrag", extras = ["html"], marker = "extra == 'all-loaders'" },
     { name = "nexrag", extras = ["huggingface"], marker = "extra == 'all-providers'" },
+    { name = "nexrag", extras = ["indexed"], marker = "extra == 'dev'" },
     { name = "nexrag", extras = ["observability"], marker = "extra == 'all'" },
     { name = "nexrag", extras = ["ollama"], marker = "extra == 'all-providers'" },
     { name = "nexrag", extras = ["openai"], marker = "extra == 'all-providers'" },
@@ -1821,6 +1826,7 @@ requires-dist = [
     { name = "nexrag", extras = ["redis"], marker = "extra == 'all'" },
     { name = "nexrag", extras = ["tiktoken"], marker = "extra == 'all-chunkers'" },
     { name = "nexrag", extras = ["word"], marker = "extra == 'all-loaders'" },
+    { name = "numpy", marker = "extra == 'indexed'", specifier = ">=1.26,<3" },
     { name = "ollama", marker = "extra == 'ollama'", specifier = ">=0.1" },
     { name = "openai", marker = "extra == 'openai'", specifier = ">=2.38.0" },
     { name = "openpyxl", marker = "extra == 'excel'", specifier = ">=3.1" },
@@ -1852,7 +1858,7 @@ requires-dist = [
     { name = "tree-sitter-language-pack", marker = "extra == 'code'", specifier = ">=0.2" },
     { name = "types-pyyaml", marker = "extra == 'dev'" },
 ]
-provides-extras = ["redis", "postgres", "qdrant", "openai", "anthropic", "gemini", "groq", "ollama", "huggingface", "tiktoken", "code", "pii", "pdf", "word", "excel", "html", "bm25", "cohere", "cross-encoder", "observability", "all-providers", "all-chunkers", "all-guards", "all-loaders", "all-sparse", "all-rerankers", "all-retrieval", "all", "dev"]
+provides-extras = ["indexed", "redis", "postgres", "qdrant", "openai", "anthropic", "gemini", "groq", "ollama", "huggingface", "tiktoken", "code", "pii", "pdf", "word", "excel", "html", "bm25", "cohere", "cross-encoder", "observability", "all-providers", "all-chunkers", "all-guards", "all-loaders", "all-sparse", "all-rerankers", "all-retrieval", "all", "dev"]
 
 [[package]]
 name = "nodeenv"
