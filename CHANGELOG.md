@@ -7,6 +7,12 @@ Versioning follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.1.0]
+
+### Added
+
+- Opt-in passage-vector reuse for exact dense and hybrid searches in managed public SQLite catalogs. Warm searches can reuse unchanged passage vectors across process restarts. Exact ranking still scans up to 1,000 selected passages, and latency depends on encoding cost and SQLite overhead. See the [offline example](examples/sqlite_vector_reuse.md) and [qualification report](engineering/qualification/vector-reuse.md).
+
 ## [1.0.0]
 
 ### Added
@@ -258,14 +264,6 @@ First public release. Full naive RAG pipeline — ingest a document, query it, g
 
 ### Changed
 - `LLMConfig`: removed dead `streaming: bool` field (never read by `QueryPipeline`)
-
----
-
-## [Unreleased]
-
-### Added
-
-- Opt-in passage-vector reuse for exact dense and hybrid searches in managed public SQLite catalogs. See the [offline example](examples/sqlite_vector_reuse.md) and [qualification report](engineering/qualification/vector-reuse.md). This feature is for the upcoming 1.1.0 release; install instructions continue to target the published 1.0.0 release until 1.1.0 is available.
 
 ---
 

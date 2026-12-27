@@ -4,7 +4,7 @@ build-backend = "uv_build"
 
 [project]
 name = "nexrag"
-version = "1.0.0"
+version = "1.1.0"
 description = "Embeddable RAG engine for Python. Ingest documents, retrieve evidence and generate cited answers with your own providers."
 readme = "README.md"
 license = { text = "Apache-2.0" }
