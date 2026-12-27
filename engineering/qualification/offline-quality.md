@@ -32,11 +32,12 @@ rate 0; exact lexical recall 1.0, abstention 1.0, invalid rate 0; exact hybrid
 recall 1.0, abstention 0, invalid rate 0. The dense branch returns nearest
 neighbors for the deliberately unanswerable queries, so hybrid fails the
 abstention threshold. All strategies cost $0.00 because the run is local and
-makes no provider calls. Citation support was 0.5 over four usable judgments:
-two claims were supported and two cited-but-unsupported claims were rejected.
-Two additional judge cases were reported invalid separately (one raised, one
-returned a non-boolean). Thresholds are fixture regression targets; the known
-judge-failure demonstrations intentionally remain in the report.
+makes no provider calls. Citation support was 0.4 over five usable judgments:
+two claims were supported and three cited-but-unsupported claims were rejected,
+including one zero-overlap claim citing two passages. Two additional judge cases
+were reported invalid separately (one raised, one returned a non-boolean).
+Thresholds are fixture regression targets; the known judge-failure demonstrations
+intentionally remain in the report.
 
 The printed p95 is diagnostic only. It depends on the host, Python, filesystem,
 warmup and contention, and is not gated by this fixture. Latency must be measured

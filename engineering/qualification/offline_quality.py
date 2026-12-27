@@ -8,7 +8,7 @@ import json
 import math
 import re
 import tempfile
-from dataclasses import replace
+from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
 
@@ -82,6 +82,7 @@ def _citation_metrics(data: dict[str, Any], evidence_by_ref: dict[str, Any]) -> 
             {
                 "id": item["id"],
                 "expected_supported": item["expected_supported"],
+                "cited_evidence_count": len(set(item["evidence_ids"])),
                 "supported_fraction": result.supported_fraction,
                 "evaluated": result.evaluated,
                 "invalid": result.invalid,
@@ -138,17 +139,32 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
             latest[document["id"]] = document
 
         for item in data["citations"]:
-            ref = item["evidence_ids"][0]
-            identity, revision_name = ref.rsplit("@", 1)
-            doc_id, revision = receipts[identity]
-            if latest[identity]["revision"] != revision_name:
-                # Citation fixture uses the active evidence revision by design.
-                raise ValueError(f"Citation references noncurrent revision: {ref}")
-            result = engine.retrieve(item["claim"], top_k=100)
-            match = next(
-                ev for ev in result.evidence if ev.document_id == doc_id and ev.revision == revision
-            )
-            evidence_by_ref[ref] = match
+            for ref in dict.fromkeys(item["evidence_ids"]):
+                try:
+                    identity, revision_name = ref.rsplit("@", 1)
+                    doc_id, revision = receipts[identity]
+                    document = latest[identity]
+                except (KeyError, ValueError) as exc:
+                    raise ValueError(f"Citation references unknown evidence: {ref}") from exc
+                if document["revision"] != revision_name:
+                    raise ValueError(f"Citation references noncurrent revision: {ref}")
+                result = engine.search_exact(
+                    document["text"],
+                    strategy="lexical",
+                    document_ids=frozenset({doc_id}),
+                    top_k=100,
+                ).result
+                match = next(
+                    (
+                        ev
+                        for ev in result.evidence
+                        if ev.document_id == doc_id and ev.revision == revision
+                    ),
+                    None,
+                )
+                if match is None:
+                    raise ValueError(f"Citation evidence is absent from active catalog: {ref}")
+                evidence_by_ref[ref] = match
 
         encoder = HashEncoder()
         reports: dict[str, Any] = {}
@@ -165,15 +181,16 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
                         top_k=limit,
                     )
                     result = ranked.result
-                evidence = tuple(
-                    replace(
-                        item,
-                        document_id=labels.get(
-                            (item.document_id, item.revision), "unknown@unknown"
-                        ),
-                    )
-                    for item in result.evidence
-                )
+                evidence_items = []
+                for item in result.evidence:
+                    try:
+                        label = labels[(item.document_id, item.revision)]
+                    except KeyError as exc:
+                        raise ValueError(
+                            "Retriever returned evidence outside the labeled corpus."
+                        ) from exc
+                    evidence_items.append(replace(item, document_id=label))
+                evidence = tuple(evidence_items)
                 return Observation(RetrievalResult(evidence, result.trace_id), 0.0)
 
             report = evaluate(cases, search, top_k=top_k)
@@ -220,8 +237,8 @@ def run(data: dict[str, Any], top_k: int) -> dict[str, Any]:
         "retrieval": reports,
         "citations": citations,
         "thresholds": {
+            **asdict(thresholds),
             "min_citation_support": min_citation_support,
-            "max_invalid_rate": thresholds.max_invalid_rate,
         },
         "citation_threshold_failure": citation_gate_failed,
         "randomized_latency_is_gating": False,
