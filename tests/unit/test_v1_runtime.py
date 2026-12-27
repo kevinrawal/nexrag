@@ -105,8 +105,8 @@ def test_async_sdk_generation_uses_host_runtime_and_stream_deadline() -> None:
 
             async def stream(self, prompt):
                 try:
+                    yield Delta(prompt.passages[0].text, (prompt.passages[0].id,))
                     await asyncio.Event().wait()
-                    yield Delta("unused", (1,))
                 finally:
                     self.closed = True
 
@@ -119,11 +119,13 @@ def test_async_sdk_generation_uses_host_runtime_and_stream_deadline() -> None:
                 await client.answer("Paris", provider, runtime=runtime)
             slow = SlowProvider()
             async with aclosing(
-                client.stream_answer("Paris", slow, deadline_seconds=0.01)
+                client.stream_answer("Paris", slow, deadline_seconds=0.25)
             ) as stream:
                 assert (await anext(stream)).kind == "start"
+                assert (await anext(stream)).kind == "delta"
                 event = await anext(stream)
-                assert event.answer is not None and event.answer.status == "timed_out"
+                assert event.kind == "terminal" and event.answer is not None
+                assert event.answer.status == "timed_out" and event.answer.partial
                 assert slow.closed
         await runtime.aclose()
         assert [event.status for event in events] == ["ok", "limited"]

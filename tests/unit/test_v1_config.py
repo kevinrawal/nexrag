@@ -85,7 +85,7 @@ def test_parent_paths_are_relative_to_declaring_file(tmp_path: Path) -> None:
         "version: 1\n---\nversion: 1",
         "version: 1\nlimits: [do-not-copy",
         "version: 1\nlimits: " + "[" * 100 + "]" * 100,
-        "version: 1\n#" + "z" * 65536,
+        pytest.param("version: 1\n#" + "z" * 65536, id="oversized-yaml"),
     ],
 )
 def test_invalid_settings_exclude_raw_values(tmp_path: Path, content: str) -> None:
