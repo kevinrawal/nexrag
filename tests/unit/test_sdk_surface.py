@@ -10,9 +10,11 @@ def test_v1_public_paths_share_client_and_base_error_without_optional_imports() 
         """
         import importlib.abc
         import sys
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
 
         blocked = ("openai", "anthropic", "google", "groq", "ollama", "chromadb",
-                   "pinecone", "sentence_transformers", "cohere", "presidio_analyzer")
+                   "pinecone", "sentence_transformers", "cohere", "presidio_analyzer", "numpy")
 
         class BlockProviders(importlib.abc.MetaPathFinder):
             def find_spec(self, fullname, path=None, target=None):
@@ -29,11 +31,21 @@ def test_v1_public_paths_share_client_and_base_error_without_optional_imports() 
         assert nexrag.AsyncNexRAG is v1.AsyncNexRAG
         assert nexrag.NexRAGError is v1.NexRAGError is NexRAGError
         for name in ("CapabilityError", "CatalogError", "OperationConflictError",
-                     "RevisionConflictError", "AccessDeniedError"):
+                     "RevisionConflictError", "AccessDeniedError", "SQLiteIndexProfile", "Region",
+                     "IndexSnapshot", "IndexUnavailable"):
             assert getattr(nexrag, name) is getattr(v1, name)
         assert "nexrag.legacy" not in sys.modules
         assert "nexrag._factory" not in sys.modules
         assert not any(name.startswith("nexrag.core") for name in sys.modules)
+        assert issubclass(nexrag.IndexUnavailable, nexrag.CatalogError)
+        with TemporaryDirectory() as temporary:
+            path = Path(temporary) / "catalog.db"
+            profile = nexrag.SQLiteIndexProfile("transit", "v1", 2)
+            with nexrag.NexRAG(database=path, index_profile=profile) as client:
+                client.ingest("timetable", operation_key="notice")
+                result = client.search_indexed("timetable", strategy="lexical", encoder=object())
+                assert result.result.status == "ok"
+                assert result.branch_ranks == ((1, None),)
         """
     )
     completed = subprocess.run(
