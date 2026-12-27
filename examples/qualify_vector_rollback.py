@@ -35,13 +35,20 @@ def main() -> None:
             "edited-warm",
         ),
     )
+    parser.add_argument(
+        "--candidate-version",
+        default="1.0.0",
+        help="Expected package version for the candidate phases.",
+    )
     args = parser.parse_args()
     phase = args.phase
+    published = phase in ("seed", "old-write")
+    expected_version = "1.0.0" if published else args.candidate_version
     assert nexrag.NexRAG is v1.NexRAG
-    assert version("nexrag") == "1.0.0"
+    assert version("nexrag") == nexrag.__version__ == expected_version
     assert "nexrag.legacy" not in sys.modules
 
-    if phase in ("seed", "old-write"):
+    if published:
         assert not hasattr(nexrag, "SQLiteVectorProfile")
         with nexrag.NexRAG(database=args.catalog) as client:
             if phase == "seed":
@@ -68,7 +75,7 @@ def main() -> None:
         with sqlite3.connect(args.catalog) as db:
             assert db.execute("SELECT count(*) FROM vector_cache_v1").fetchone() == (1,)
 
-    print(f"{phase} passed ({nexrag.__file__})")
+    print(f"{phase} passed (NexRAG {expected_version}, {nexrag.__file__})")
 
 
 if __name__ == "__main__":
