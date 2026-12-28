@@ -6,6 +6,8 @@ for dense build and search. Both clients expose the same methods. Await them
 with `AsyncNexRAG`. The clients also accept `vector_profile` for the separate
 bounded `search_exact()` vector cache.
 
+For edit batching, rebuild, cleanup, and restore procedures, see [Operate public SQLite dense retrieval](sqlite_indexed_operations.md).
+
 ```python
 from nexrag import NexRAG, Region, SQLiteIndexProfile
 
