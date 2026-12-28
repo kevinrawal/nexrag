@@ -1,0 +1,48 @@
+{
+  "documents": [
+    ["pier", "r1", "Copper Pier ferry fare on 2026-07-01 is 8 USD."],
+    ["pier", "r2", "Copper Pier ferry fare on 2026-07-01 is 10 USD."],
+    ["hill", "r1", "Silver Hill locker rental on 2026-06-02 is 3 EUR."],
+    ["hill", "r2", "Silver Hill locker rental on 2026-06-03 is 3 EUR."],
+    ["bay", "r1", "Iris Bay baggage limit on 2026-03-04 is 12 kg."],
+    ["park", "r1", "Ruby Park luggage allowance on 2026-03-04 is 12."],
+    ["vale", "r1", "Quartz Vale shuttle interval on 2026-08-20 is 15 minutes."],
+    ["lane", "r1", "Jade Lane transfer window on 2026-08-20 is 15 hours."],
+    ["port", "r1", "Slate Port parking fee on 2026-04-03 is 6 USD."],
+    ["dock", "r1", "Jet Dock parking fee on 03/04/2026 is 6 USD."],
+    ["grove", "r1", "Ivory Grove pass duration on 2026-05-12 is 7 days."],
+    ["lake", "r1", "Amber Lake cycle capacity on 2026-05-12 is 9 bikes."]
+  ],
+  "pairs": [
+    ["revision", "pier@r2",
+     ["What is the Copper Pier ferry fare for July 1 2026?", "Copper Pier ferry fare", "2026-07-01", 10, "USD"],
+     ["What is the Copper Pier return ferry fare for July 1 2026?", "Copper Pier return ferry fare", "2026-07-01", 8, "USD"]],
+    ["revision", "hill@r2",
+     ["How much is Silver Hill locker rental on June 3 2026?", "Silver Hill locker rental", "2026-06-03", 3, "EUR"],
+     ["How much is Silver Hill locker rental on June 2 2026?", "Silver Hill locker rental", "2026-06-02", 3, "EUR"]],
+    ["unit", "bay@r1",
+     ["What is the Iris Bay baggage limit in kg on March 4 2026?", "Iris Bay baggage limit", "2026-03-04", 12, "kg"],
+     ["What is the Ruby Park luggage allowance in kg on March 4 2026?", "Ruby Park luggage allowance", "2026-03-04", 12, "kg"]],
+    ["unit", "vale@r1",
+     ["How many minutes between Quartz Vale shuttles on August 20 2026?", "Quartz Vale shuttle interval", "2026-08-20", 15, "minutes"],
+     ["How many minutes between Jade Lane shuttles on August 20 2026?", "Jade Lane shuttle interval", "2026-08-20", 15, "minutes"]],
+    ["date", "port@r1",
+     ["What is the Slate Port parking fee for April 3 2026?", "Slate Port parking fee", "2026-04-03", 6, "USD"],
+     ["What is the Jet Dock parking fee for April 3 2026?", "Jet Dock parking fee", "2026-04-03", 6, "USD"]],
+    ["date", "lane@r1",
+     ["How many hours is the Jade Lane transfer window on August 20 2026?", "Jade Lane transfer window", "2026-08-20", 15, "hours"],
+     ["How many hours is the Jade Lane transfer window on August 21 2026?", "Jade Lane transfer window", "2026-08-21", 15, "hours"]],
+    ["paraphrase", "grove@r1",
+     ["How long can I ride with an Ivory Grove ticket issued May 12 2026?", "Ivory Grove pass duration", "2026-05-12", 7, "days"],
+     ["How long can I ride with an Ivory Grove student ticket issued May 12 2026?", "Ivory Grove student pass duration", "2026-05-12", 7, "days"]],
+    ["paraphrase", "lake@r1",
+     ["How many two-wheelers can board at Amber Lake on May 12 2026?", "Amber Lake cycle capacity", "2026-05-12", 9, "bikes"],
+     ["How many two-wheelers can board at Amber Lake per carriage on May 12 2026?", "Amber Lake cycle capacity per carriage", "2026-05-12", 9, "bikes"]]
+  ],
+  "prior_candidates": {
+    "fare-price": ["Harbor East night bus fare", null, 3, "USD"],
+    "refund-deadline": ["Cedar Square refund deadline", null, 14, "days"],
+    "rack-capacity": ["Alder Wharf rack capacity", null, 6, "bikes"],
+    "airport-frequency": ["Beacon Gate shuttle interval", null, 10, "minutes"]
+  }
+}
