@@ -1,7 +1,18 @@
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
-from engineering.qualification.evidence_support import Claim, run, summarize, supports
+from engineering.qualification.evidence_support import (
+    Claim,
+    Probe,
+    observe,
+    run,
+    summarize,
+    supports,
+)
+from engineering.qualification.offline_quality import HashEncoder
+
+from nexrag.v1 import IndexUnavailable, NexRAG
 
 
 def test_ruling_needs_one_complete_notice() -> None:
@@ -43,3 +54,16 @@ def test_frozen_experiment() -> None:
         assert report["summary"]["raw"]["prior"]["unsupported"] == 4
         for row in report["rows"]:
             assert not {"pier@r1", "hill@r1"} & {hit["label"] for hit in row["hits"]}
+
+
+def test_unavailable_index_is_an_invalid_retrieval() -> None:
+    engine = Mock(spec=NexRAG)
+    engine.search_indexed.side_effect = IndexUnavailable("Index storage unavailable or busy.")
+    probe = Probe("unit", "x", "Fare?", Claim("Garden ferry fare", "2026-06-04", 5, "USD"))
+    row = observe(engine, "dense", HashEncoder(), {}, probe)
+    assert row["retrieval_error"] == "Index storage unavailable or busy."
+    assert row["hits"] is row["checked"] is None
+    summary = summarize([row], "checked")
+    assert summary["invalid_retrieval"] == 1
+    assert summary["invalid_judge"] == summary["false_abstentions"] == 0
+    assert not summary["passed"]

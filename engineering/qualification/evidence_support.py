@@ -14,6 +14,7 @@ from typing import Any, Literal
 
 from engineering.qualification.offline_quality import DIMENSIONS, HashEncoder, load_fixture
 
+from nexrag.exceptions import NexRAGError
 from nexrag.v1 import NexRAG, SQLiteIndexProfile
 
 HERE = Path(__file__).resolve().parent
@@ -97,7 +98,7 @@ def observe(
             for item in evidence
         ]
         row.update(hits=hits, raw=bool(hits))
-    except (ValueError, KeyError, RuntimeError) as exc:
+    except (ValueError, KeyError, RuntimeError, NexRAGError) as exc:
         row["retrieval_error"] = str(exc)
         return row
     finally:
