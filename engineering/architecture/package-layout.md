@@ -1,6 +1,6 @@
 # Package layout and client generations
 
-This page records the import and execution boundaries present in NexRAG 1.0.0. It is an orientation map for contributors; it does not promise that internal modules are public API.
+This page maps the import and execution boundaries of the v1 SDK and the legacy pipeline. See the [indexed SQLite boundary proposal](indexed-package-boundary.md) for the planned first package move.
 
 ## Public paths
 
@@ -28,7 +28,7 @@ Legacy integrations can require optional extras selected by the YAML configurati
 
 ## Where retrieval work belongs
 
-New retrieval behavior for the v1 SDK belongs in `nexrag.v1` and should preserve the root aliases and the offline, local client contract. Retrieval for the configured pipeline generation belongs in `nexrag.retrievers`, its `core.interfaces` contract, and `_factory.py` wiring. Keep provider-specific behavior behind optional adapters. If a feature should work in both generations, define and test the boundary deliberately instead of importing the legacy factory into the v1 public import graph.
+The v1 retrieval implementation currently lives in `nexrag.v1`. New work should preserve the root aliases and the offline, local client contract. Retrieval for the configured pipeline generation belongs in `nexrag.retrievers`, its `core.interfaces` contract, and `_factory.py` wiring. Keep provider-specific behavior behind optional adapters. If a feature should work in both generations, define and test the boundary deliberately instead of importing the legacy factory into the v1 public import graph.
 
 ## Migration risks
 
