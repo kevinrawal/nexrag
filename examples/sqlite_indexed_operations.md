@@ -42,7 +42,8 @@ unreferenced sidecar; retry a build from the catalog and run
 reader or builder holds a generation pin. Retry it after those operations
 finish. Pins are held for an operation, not for the lifetime of an open client.
 
-For the public API walkthrough, see the [indexed retrieval example](sqlite_indexed_retrieval.md).
+For the public API walkthrough, see the
+[indexed retrieval example](sqlite_indexed_retrieval.md).
 
 ## Restore procedure
 
@@ -51,8 +52,8 @@ backup. If reusing a copied index directory, restore it beside the catalog.
 Then open one client with the intended profile and run
 `reset_index_after_restore()`, `build_index(encoder)`, and `cleanup_index()`.
 Verify a dense read before restarting the other clients. The rebuild makes the
-restored catalog authoritative whether the sidecar was copied or recreated. A
-rollback cannot be detected automatically.
+dense generation match the restored catalog. A rollback cannot be detected
+automatically.
 The qualification exercises process exits during staging and publication;
 they do not establish power-loss durability or hostile-storage protection.
 
@@ -101,15 +102,14 @@ case is a stress workload; it does not establish 100k as a supported size.
 | 10,000 | 40.49, 12.18, 14.35, 12.50, 12.56 | 138.08 | 2,434.51 | 2,150.56 | 2,022.18 | 587.42 | 119.00 | 7.41 | 144.88 | 18.64 |
 | 100,000 stress | 25.41, 18.18, 13.51, 13.53, 34.04 | 156.19 | 21,873.92 | 20,416.87 | 19,298.90 | 5,596.22 | 1,096.55 | 7.47 | 1,299.36 | 28.80 |
 
-Stage timing includes encoding and generation file creation/sync. Encoder time
-is measured around fixture encoder calls and is a component of stage time.
-Readback and membership, followed by publish, use the driver's internal
-qualification checkpoints. The stage includes encoder calls and generation
-file creation/sync. The unavailable interval through the fifth edit is separate
-from the full interval through the first verified read, which additionally
-includes rebuilding and the first search. The first verified dense read opens a fresh
-generation in the SDK client and includes SDK search work; the OS cache may
-already contain the index because the same process just built it. Warm p95 is
+Encoder time is measured around fixture encoder calls and is a component of
+stage time. Readback and membership, followed by publish, use the driver's
+internal qualification checkpoints. The unavailable interval through the fifth
+edit is separate from the full interval through the first verified read, which
+additionally includes rebuilding and the first search. The first verified dense
+read opens a fresh generation in the SDK client and includes SDK search work.
+The OS cache may already contain the index because the same process just built
+it. Warm p95 is
 the nearest-rank 95th percentile of 48 fixture queries, including query
 encoding and evidence validation.
 
