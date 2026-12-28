@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | Opt-in retrieval of current, ranked passages from public SQLite on one trusted host | **Go for retrieval only** | The installed wheel rejected stale reads, rebuilt after process exits and returned the current revision. The qualification workload was 10,000 passages. |
 | Reliable abstention when the catalog cannot answer a question | **No-go** | Raw dense search returned neighbors on both unanswerable gate cases. The calibrated cutoff lost six answerable cases. All three indexed variants returned results for all four supplemental missing-fact questions. |
-| Supported generated answers | **No-go** | The offline citation fixture checked supplied claims. Only two of five evaluated claims had support. No end-to-end generated-answer qualification was demonstrated. |
+| Supported generated answers | **No-go** | The citation fixture deliberately supplied both supported and unsupported claims. The 2/5 supported fraction describes those inputs. End-to-end generated-answer quality remains unmeasured. |
 
 The retrieval scope requires managed writes, a stable encoder identity, revision and dimension, and a catalog and sidecar on the same trusted local filesystem with working SQLite locks. Dense search can be unavailable from the first edit until a successful rebuild. Unfiltered FTS5 is available independently. Protected or multi-tenant access, general metadata filtering, distributed or network filesystems, direct SQL writes, hostile storage and power-loss durability are outside this decision. A region is a public selection filter. [Operator procedure](../../examples/sqlite_indexed_operations.md)
 
@@ -14,7 +14,7 @@ The retrieval scope requires managed writes, a stable encoder identity, revision
 
 The local run used Windows 11 build 26300, AMD Ryzen 5 5500U, CPython 3.12.1, SQLite 3.43.1, NumPy 2.4.6 and psutil 7.2.2. The locally built wheel reported 1.1.0 and SHA-256 `2bd60c5de7391f5f035db9c687c32a3d6a90f603f1dc2727088f3cb9684c18b5`. The rehearsal verified the installed module paths and candidate wheel origin.
 
-The [original compatibility matrix](https://github.com/kevinrawal/nexrag/actions/runs/52104711925) passed all four package jobs for [#141](https://github.com/kevinrawal/nexrag/issues/141). On the integrated SHA, all eight rehearsal phases passed locally. Published 1.1.0 seeded the catalog and later updated and deleted the document. The indexed candidate rejected each stale generation. Rebuilds returned the revised passage and then an empty selection. Restoring the pre-edit SQLite backup, resetting the pointer and rebuilding recovered the original passage. The base wheel ran without NumPy.
+The [original compatibility matrix](https://github.com/kevinrawal/nexrag/actions/runs/52104711925) passed all four package jobs for [#141](https://github.com/kevinrawal/nexrag/issues/141). The packaged source, project metadata, lockfile, README and license match between that run and the integrated SHA. The integrated matrix below independently checks the final checkout. All eight rehearsal phases also passed locally. Published 1.1.0 seeded the catalog and later updated and deleted the document. The indexed candidate rejected each stale generation. Rebuilds returned the revised passage and then an empty selection. Restoring the pre-edit SQLite backup, resetting the pointer and rebuilding recovered the original passage. The base wheel ran without NumPy.
 
 The local SDK and storage suite passed **33 tests, zero skips**. The public SDK test interrupted an encoder during rebuild. The separate process demo exited during staging and publication, rejected stale edit/delete races, then rebuilt and returned only the recovered passage. A same-epoch interrupted republish preserved the valid generation. [SDK test](../../tests/unit/test_v1_indexed_sdk.py) · [Process demo](indexed_storage_demo.py)
 
@@ -24,7 +24,7 @@ The local SDK and storage suite passed **33 tests, zero skips**. The public SDK 
 | [Package smoke](https://github.com/kevinrawal/nexrag/actions/runs/52222266509/job/161490742372) | Ubuntu 26.04.1, 3.12.16 | 89 base + 7 vector + 7 indexed, zero skips, eight rehearsal phases passed |
 | [Package smoke](https://github.com/kevinrawal/nexrag/actions/runs/52222266509/job/161490742402) | Ubuntu 26.04.1, 3.13.18 | 89 + 7 + 7, zero skips, eight phases passed |
 | [Package smoke](https://github.com/kevinrawal/nexrag/actions/runs/52222266509/job/161490742467) | Windows Server 2025 build 26100, 3.12.10 | 89 + 7 + 7, zero skips, eight phases passed |
-| [Package smoke](https://github.com/kevinrawal/nexrag/actions/runs/52222266509/job/161490742554) | Intel macOS, Python 3.12 | Queued |
+| [Package smoke](https://github.com/kevinrawal/nexrag/actions/runs/52222266509/job/161490742554) | Intel macOS 15.8.3, 3.12.10 | 89 + 7 + 7, zero skips, eight phases passed |
 
 The [workflow at the tested commit](https://github.com/kevinrawal/nexrag/blob/c1be0e9547737ea1624a441df003c734e4b9e0fa/.github/workflows/qualify-v1.yml) records the exact CI commands, services and matrix. The [workflow run](https://github.com/kevinrawal/nexrag/actions/runs/52222266509) contains the JUnit and dependency-audit artifact.
 
